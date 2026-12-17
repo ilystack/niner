@@ -349,13 +349,13 @@ const oauthEndpoints = {
       }
     } catch {}
     try {
-      const res = await fetch('https://raw.githubusercontent.com/your-username/niner/main/CHANGELOG.md')
+      const res = await fetch('https://raw.githubusercontent.com/ilystack/niner/main/CHANGELOG.md')
       if (res.ok) {
         const text = await res.text()
         if (text && text.trim().length > 0) return text
       }
     } catch {}
-    const res = await fetch('https://raw.githubusercontent.com/your-username/niner/main/CHANGELOG.md')
+    const res = await fetch('https://raw.githubusercontent.com/ilystack/niner/main/CHANGELOG.md')
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     return await res.text()
   },

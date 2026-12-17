@@ -40,7 +40,7 @@ services:
     networks: [backend]
 
   router:
-    image: ghcr.io/your-username/niner:latest
+    image: ghcr.io/ilystack/niner:latest
     # atau build: . kalau build lokal
     restart: unless-stopped
     depends_on:
@@ -59,7 +59,7 @@ services:
     #   - ~/.niner:/root/.niner:ro
 
   migrate:
-    image: ghcr.io/your-username/niner:latest
+    image: ghcr.io/ilystack/niner:latest
     depends_on:
       db:
         condition: service_healthy

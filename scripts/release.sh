@@ -156,5 +156,5 @@ git push origin "$TAG"
 
 echo ""
 echo "Done. $TAG pushed — release.yml is running."
-echo "  release:  https://github.com/your-username/niner/releases/tag/$TAG"
-echo "  actions:  https://github.com/your-username/niner/actions"
+echo "  release:  https://github.com/ilystack/niner/releases/tag/$TAG"
+echo "  actions:  https://github.com/ilystack/niner/actions"

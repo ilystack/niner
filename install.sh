@@ -2,14 +2,14 @@
 # niner single-line installer: detects OS/arch, downloads the latest
 # release binary from GitHub, installs it, and prints next steps.
 #
-#   curl -fsSL https://raw.githubusercontent.com/your-username/niner/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/ilystack/niner/main/install.sh | bash
 #
 # Env overrides: VERSION (e.g. v1.9.2, default: latest; "exp" installs the
 # newest experimental pre-release), BINDIR (default: /usr/local/bin, falls
 # back to ~/.local/bin).
 set -euo pipefail
 
-REPO="${REPO:-your-username/niner}"
+REPO="${REPO:-ilystack/niner}"
 VERSION="${VERSION:-latest}"
 BINDIR="${BINDIR:-/usr/local/bin}"
 

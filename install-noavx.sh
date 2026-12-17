@@ -4,7 +4,7 @@
 # VMs). The default asset is built with the same settings today; this name
 # exists so the choice is explicit and scriptable.
 #
-#   curl -fsSL https://raw.githubusercontent.com/your-username/niner/main/install-noavx.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/ilystack/niner/main/install-noavx.sh | bash
 #
 # Env overrides are the ones install.sh accepts: VERSION (incl. "exp" for the
 # newest experimental pre-release), BINDIR, REPO.
@@ -13,7 +13,7 @@
 # post-install version check live in exactly one place.
 set -euo pipefail
 
-REPO="${REPO:-your-username/niner}"
+REPO="${REPO:-ilystack/niner}"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd || true)"
 
 if [ -n "$here" ] && [ -f "$here/install.sh" ]; then

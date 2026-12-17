@@ -6,7 +6,7 @@
 .DESCRIPTION
   Run in PowerShell (no admin needed):
 
-    irm https://raw.githubusercontent.com/your-username/niner/main/install.ps1 | iex
+    irm https://raw.githubusercontent.com/ilystack/niner/main/install.ps1 | iex
 
   Optional overrides (set before piping, or pass when saved locally):
 
@@ -21,7 +21,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$Repo = 'your-username/niner'
+$Repo = 'ilystack/niner'
 if ([string]::IsNullOrWhiteSpace($Version)) { $Version = 'latest' }
 if ([string]::IsNullOrWhiteSpace($InstallDir)) {
   $InstallDir = Join-Path $env:LOCALAPPDATA 'niner'

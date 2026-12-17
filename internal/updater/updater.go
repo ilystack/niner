@@ -20,10 +20,10 @@ import (
 var CurrentVersion = "1.0.0"
 
 // DefaultUpdateURL is the primary remote version manifest URL.
-var DefaultUpdateURL = "https://raw.githubusercontent.com/your-username/niner/main/version.json"
+var DefaultUpdateURL = "https://raw.githubusercontent.com/ilystack/niner/main/version.json"
 
 // DefaultGitHubRepo is the repository for GitHub Releases API fallback.
-var DefaultGitHubRepo = "your-username/niner"
+var DefaultGitHubRepo = "ilystack/niner"
 
 // DefaultCheckInterval is the periodic background update check interval (6 hours).
 const DefaultCheckInterval = 6 * time.Hour

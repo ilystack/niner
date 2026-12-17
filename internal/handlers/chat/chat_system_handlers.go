@@ -50,8 +50,8 @@ func (h *ChatHandler) HandleChangelog(w http.ResponseWriter, r *http.Request) {
 	}
 
 	urls := []string{
-		"https://raw.githubusercontent.com/your-username/niner/main/CHANGELOG.md",
-		"https://raw.githubusercontent.com/your-username/niner/main/CHANGELOG.md",
+		"https://raw.githubusercontent.com/ilystack/niner/main/CHANGELOG.md",
+		"https://raw.githubusercontent.com/ilystack/niner/main/CHANGELOG.md",
 	}
 	client := &http.Client{Timeout: 5 * time.Second}
 	for _, u := range urls {
