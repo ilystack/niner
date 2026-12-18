@@ -1,70 +1,237 @@
 # Niner
 
-**Niner** is a fast, single-binary, local-first AI API gateway and router written in Go with an embedded Svelte 5 dashboard.
+**One local API for your coding tools, with a choice of models behind it.**
 
-Route requests from coding agents and chat clients (Claude Code, Cline, Cursor, Codex, OpenAI/Anthropic SDKs) across multiple AI providers with automatic fallback, protocol translation, account rotation, token optimization, and usage tracking.
+Point your editor and CLI at Niner once. Give them a model name like `coding`, then change which providers handle those requests from the dashboard. The Go binary includes the Svelte dashboard and uses SQLite by default.
 
-## Features
+[Windows](#windows) · [macOS](#macos) · [Linux](#linux) · [Android](#android) · [Docker](#docker) · [Build from source](#build-from-source) · [Releases](https://github.com/ilystack/niner/releases)
 
-- **Unified API Gateway** — Exposes OpenAI (`/v1/chat/completions`, `/v1/embeddings`, `/v1/models`, `/v1/audio/*`) and Anthropic (`/v1/messages`) compatible endpoints.
-- **Cross-Protocol Translation** — Seamless translation between OpenAI, Anthropic Claude, and Gemini formats with streaming SSE support.
-- **Smart Routing & Fallbacks** — Model combos, multi-account rotation, quota/cooldown handling, and proxy pools.
-- **Embedded Dashboard** — Built-in Svelte 5 web UI embedded directly into the Go binary (no separate Node runtime required in production).
-- **Pure-Go Storage** — Zero-CGO SQLite (`modernc.org/sqlite`) and optional PostgreSQL backend.
-- **Token Saver** — Built-in prompt/output compression filters to reduce token usage.
+## How routing works
 
-## Prerequisites
-
-- **Go** `1.27+`
-- **Bun** (for building the embedded Svelte 5 dashboard in `web/`)
-
-## Quick Start (Development)
-
-```bash
-# 1. Install Go dependencies
-go mod download
-
-# 2. Build the embedded web dashboard
-cd web
-bun install
-bun run build
-cd ..
-
-# 3. Run Niner
-go run ./cmd/niner
-```
-
-To compile a standalone binary:
-
-```bash
-go build -o niner ./cmd/niner
-```
-
-## Project Structure
+Suppose you have a subscription, a metered API key, and a local model. In **Combo & Routing**, create a combo named `coding`, choose sequential fallback, and put the models in your preferred order.
 
 ```text
-.
-├── cmd/
-│   ├── niner/        # Main CLI & gateway server entrypoint
-│   └── niner-tray/   # Optional desktop system tray companion
-├── internal/
-│   ├── handlers/     # Chat, dashboard, OAuth, and media HTTP handlers
-│   ├── providers/    # Provider catalog, models, aliases, OAuth config
-│   ├── proxy/        # Upstream executors & streaming adapters
-│   ├── translator/   # OpenAI <-> Anthropic <-> Gemini translators
-│   ├── tokensaver/   # Token compression middleware
-│   ├── builtintools/ # Proxy-side tool calling & system prompt
-│   └── db/           # SQLite / PostgreSQL persistence layer
-├── web/              # Svelte 5 + Vite dashboard (embedded via web/embed.go)
-└── deploy/           # Docker Compose deployment files
+Editor / CLI  ──►  Niner  ──►  coding
+                               1. Subscription model
+                               2. Metered API model
+                               3. Local model
 ```
 
-## Docker
+If the first model hits a rate limit, Niner can try the next eligible model. Put the local model ahead of the metered one if you prefer to avoid paid requests. Only include providers you're comfortable sending the request to. A fallback can incur charges, and a combo can still fail if every candidate is unavailable.
+
+| Dashboard | What you can do |
+| --- | --- |
+| **Providers & Endpoints** | Connect provider accounts with OAuth or API keys, or add a compatible endpoint. |
+| **Combo & Routing** | Set a fallback order, rotate requests across models, or keep related requests on the same model. |
+| **Endpoint & Key** | Issue separate keys for tools and limit which models each key can use. |
+| **Token Saver** | Use RTK to shorten repetitive tool output such as Git logs. Savings depend on the input. |
+| **Usage & Analytics** | Inspect request logs, token usage, and compression results. |
+| **Quota Tracker** and **Model Breakers** | Check reported quotas and see which failing models are temporarily paused. |
+
+## Installation
+
+Choose one method. The native installers download a binary from [GitHub Releases](https://github.com/ilystack/niner/releases/latest). Go and Bun are only needed when compiling locally. The launch commands below bind Niner to your device at [127.0.0.1:20130](http://127.0.0.1:20130).
+
+### Windows
+
+Use **64-bit PowerShell** on an Intel or AMD PC. The [installer](./install.ps1) writes to `%LOCALAPPDATA%\niner` and adds it to your user PATH. No administrator access is required.
+
+```powershell
+Invoke-RestMethod https://raw.githubusercontent.com/ilystack/niner/main/install.ps1 | Invoke-Expression
+```
+
+Open a new PowerShell window and run the gateway.
+
+```powershell
+$env:HOST = '127.0.0.1'
+niner
+```
+
+The optional `niner-tray-windows-amd64.exe` download adds system tray controls for the gateway.
+
+### macOS
+
+The [installer](./install.sh) detects Apple Silicon and Intel Macs. It may ask for your password to install into `/usr/local/bin`.
 
 ```bash
-docker compose up -d --build
+curl -fsSL https://raw.githubusercontent.com/ilystack/niner/main/install.sh | bash
+HOST=127.0.0.1 niner
 ```
 
-## License
+### Linux
 
-MIT — see [LICENSE](./LICENSE).
+Use the same installer on x86-64 PCs, VPS hosts, and ARM64 devices such as a Raspberry Pi running a 64-bit OS. These commands install under your home directory without sudo.
+
+```bash
+mkdir -p "$HOME/.local/bin"
+curl -fsSL https://raw.githubusercontent.com/ilystack/niner/main/install.sh | BINDIR="$HOME/.local/bin" bash
+export PATH="$HOME/.local/bin:$PATH"
+HOST=127.0.0.1 niner
+```
+
+Add the `export PATH` line to your shell profile if needed. For the dedicated Linux x86-64 no-AVX build, replace `install.sh` with `install-noavx.sh` above.
+
+**On a VPS**, leave the gateway running and open a tunnel from your own computer. Replace `user@server` with your SSH login.
+
+```bash
+ssh -N -L 20130:127.0.0.1:20130 user@server
+```
+
+Open the same local dashboard URL on your computer while the tunnel is active.
+
+### Android
+
+On an **ARM64** phone or tablet, run the Android binary inside Termux. Keep the Termux session running while using the dashboard in your mobile browser.
+
+```bash
+pkg install curl
+curl -fL https://github.com/ilystack/niner/releases/latest/download/niner-android-arm64 -o "$PREFIX/bin/niner"
+chmod +x "$PREFIX/bin/niner"
+HOST=127.0.0.1 niner
+```
+
+### Manual downloads
+
+Choose the file for your operating system from [Releases](https://github.com/ilystack/niner/releases). Compare its SHA-256 hash with `SHA256SUMS.txt` from the same release before running it.
+
+| Device | Gateway file |
+| --- | --- |
+| Windows x64 | `niner-windows-amd64.exe` |
+| Mac with Apple Silicon | `niner-darwin-arm64` |
+| Intel Mac | `niner-darwin-amd64` |
+| Linux x86-64 | `niner-linux-amd64` or `niner-linux-amd64-noavx` |
+| Linux ARM64 | `niner-linux-arm64` |
+| Android ARM64 | `niner-android-arm64` |
+
+On Windows, rename the file to `niner.exe` and run `.\niner.exe` from its folder. On macOS or Linux, rename it to `niner`, run `chmod +x ./niner`, then `HOST=127.0.0.1 ./niner`.
+
+### Docker
+
+With Git and Docker installed, build the image from this fork. The [Dockerfile](./Dockerfile) builds both the dashboard and the gateway. The Go version below comes from the `toolchain` line in [go.mod](./go.mod).
+
+```sh
+git clone https://github.com/ilystack/niner.git
+cd niner
+docker build --build-arg GO_VERSION=1.27.5 -t niner:local .
+```
+
+Create a local `.env` file in the repository root. Replace the example password before starting the container. Keep this file private.
+
+```dotenv
+GO_VERSION=1.27.5
+INITIAL_PASSWORD=replace-with-a-long-random-password
+```
+
+Run the image with a persistent volume and a port accessible only from the host.
+
+```sh
+docker run -d --name niner --restart unless-stopped --env-file .env -e DATA_DIR=/data -p 127.0.0.1:20130:20130 -v niner-data:/data niner:local
+docker logs -f niner
+```
+
+Press Ctrl+C to leave the logs. Use `docker stop niner` and `docker start niner` to manage the container.
+
+#### Docker Compose
+
+For Compose, clone the repository and create the same `.env` file above. Compose builds the image for you. The [root Compose file](./docker-compose.yml) requires `GO_VERSION`, publishes port 20130 on all interfaces, and does not pass `INITIAL_PASSWORD` into the container by default.
+
+With a Docker Compose version that supports `!override`, save this as `docker-compose.override.yml` alongside it to restrict access to localhost and forward the password.
+
+```yaml
+services:
+  niner:
+    ports: !override
+      - "127.0.0.1:20130:20130"
+    environment:
+      INITIAL_PASSWORD: ${INITIAL_PASSWORD:?Set INITIAL_PASSWORD in .env}
+```
+
+```sh
+docker compose up -d --build
+docker compose logs -f niner
+```
+
+Use `docker compose down` to stop and remove the container. Compose keeps its project-scoped data volume by default. Switching between Compose and `docker run` creates separate data volumes unless you explicitly reuse one.
+
+## First request
+
+1. Open [the dashboard](http://127.0.0.1:20130). On a fresh local install, set a password in the setup wizard. If you set `INITIAL_PASSWORD`, sign in with that password.
+2. Open **Providers & Endpoints** and connect one provider. Test a model in **Playground**. This sends a real request and may use provider credits.
+3. In **Endpoint & Key**, create a Niner API key for your client. Keep the provider credentials in Niner.
+4. Configure your OpenAI-compatible client using these values.
+
+| Field | Value |
+| --- | --- |
+| Base URL | `http://127.0.0.1:20130/v1` |
+| API key | The key you created in Niner |
+| Model | The exact model ID from **Models**, or a combo name you created |
+
+To test from Bash, replace both placeholders below. The first call lists published models. The second requests a short reply.
+
+```bash
+export NINER_KEY='your-niner-api-key'
+curl -fsS http://127.0.0.1:20130/v1/models -H "Authorization: Bearer $NINER_KEY"
+
+curl -sS http://127.0.0.1:20130/v1/chat/completions \
+  -H "Authorization: Bearer $NINER_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"your-model-id","messages":[{"role":"user","content":"Say hello in Indonesian."}]}'
+```
+
+Niner also handles OpenAI Responses (`/v1/responses`), Anthropic Messages (`/v1/messages`), Gemini (`/v1beta/models`), and Ollama chat (`/api/chat`). Streaming, tool calls, and media support depend on the selected model and provider.
+
+## Running Niner
+
+For native desktop and server installs, stop the foreground process with Ctrl+C before starting the background gateway. To keep the same local binding across launches, set `HOST=127.0.0.1` in the environment used to start Niner.
+
+| Command | Purpose |
+| --- | --- |
+| `niner version` | Check the installed version |
+| `niner start` / `niner stop` | Start or stop the background gateway |
+| `niner status` / `niner restart` | Check or restart the background gateway |
+| `niner logs` | Read the background log |
+| `niner doctor` | Diagnose port conflicts and data directory issues |
+| `niner service install` / `niner service uninstall` | Enable or remove automatic startup |
+
+If the dashboard won't open, check [the health endpoint](http://127.0.0.1:20130/health) first. A healthy gateway can still have an expired provider login or an exhausted quota. Check **Quota Tracker** and **Usage & Analytics** when a model request fails.
+
+### Configuration and storage
+
+The default port is `20130`. Set `PORT` to change it and update the client URL accordingly. SQLite stores the database at `DATA_DIR/db/data.sqlite`.
+
+| Platform | Default data directory |
+| --- | --- |
+| Windows | `%APPDATA%\niner` |
+| macOS, Linux, Termux | `~/.niner` |
+| Docker examples above | `/data` inside the container |
+
+Set `DATA_DIR` to move the storage directory, `DB_PATH` to choose a SQLite file, or `DATABASE_URL` for PostgreSQL. `DATABASE_URL` takes precedence over `DB_PATH`. Stop Niner before copying the SQLite directory for a backup. See [the environment reference](./.env.example) for more options.
+
+## Build from source
+
+Install Git, Go 1.27 with the toolchain specified in [go.mod](./go.mod), and Bun 1.x. Build the dashboard first so Go can embed it.
+
+```sh
+git clone https://github.com/ilystack/niner.git
+cd niner
+cd web
+bun install --frozen-lockfile
+bun run build
+cd ..
+go build -o niner ./cmd/niner
+HOST=127.0.0.1 ./niner
+```
+
+On Windows, replace the last two lines with the following PowerShell commands.
+
+```powershell
+go build -o niner.exe ./cmd/niner
+$env:HOST = '127.0.0.1'
+.\niner.exe
+```
+
+## Credits and license
+
+Niner is a fork of [9router-go](https://github.com/luqman-v1/9router-go), the Go port of [9Router](https://github.com/decolua/9router). Thanks to the maintainers and contributors of both projects.
+
+Released under the [MIT License](./LICENSE).
