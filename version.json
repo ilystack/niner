@@ -1,4 +1,4 @@
 {
-  "latestVersion": "1.1.0",
-  "releaseNotes": "Niner now shows update instructions for your installation. Docker deployments and source checkouts keep release notifications without replacing the running binary. Native installations retain self-update support. Docker images support Linux AMD64 and ARM64. SQLite remains the default database."
+  "latestVersion": "1.2.0",
+  "releaseNotes": "You can now disable Devin CLI in Providers. Disabled Devin CLI models are hidden from the combo picker and skipped in existing combos. OpenCode CLI (ACP) and MiMo Code Free have been removed. Review any combos that used them. Model catalog synchronization now uses fewer memory allocations."
 }
