@@ -1,5 +1,4 @@
 {
-  "downloadUrl": "https://github.com/ilystack/niner/releases/latest",
   "latestVersion": "1.0.1",
   "releaseNotes": "v1.0.1: Simplified the login page and made the gateway listen on localhost by default. LAN deployments must set HOST or BIND_ADDR. The standard proxy now verifies TLS certificates by default. Docker Compose requires INITIAL_PASSWORD."
 }

@@ -680,14 +680,23 @@ func TestRunCheckCycle_SkipsPrereleaseForFinalInstall(t *testing.T) {
 	}
 }
 
-// version.json ships three keys — downloadUrl, latestVersion, releaseNotes — and
-// no sha256. Since #72 made the digest mandatory, returning that manifest on
+// version.json ships no sha256. Since #72 made the digest mandatory, returning that manifest on
 // sight meant the one path that CAN fill the digest from the release's
 // SHA256SUMS.txt never ran: every install ended in "release carries no
 // checksum", and `niner update` failed outright. This pins the manifest to
 // being a lead rather than an answer when it describes an update it cannot
 // verify.
 func TestCheckUpdate_ManifestWithoutDigestFallsThroughToReleaseDigest(t *testing.T) {
+	manifest, err := os.ReadFile(filepath.Join("..", "..", "version.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stable struct {
+		LatestVersion string `json:"latestVersion"`
+	}
+	if err := json.Unmarshal(manifest, &stable); err != nil {
+		t.Fatal(err)
+	}
 	payload := bytes.Repeat([]byte("NEW_BINARY_PAYLOAD"), 200)
 	digest := ComputeSHA256(payload)
 	assetName := platformBinaryAsset()
@@ -698,25 +707,20 @@ func TestCheckUpdate_ManifestWithoutDigestFallsThroughToReleaseDigest(t *testing
 		CurrentVersion = previousVersion
 		githubReleasesAPI = previousAPI
 	})
-	CurrentVersion = "1.9.6"
+	CurrentVersion = "1.0.0"
 
 	var base string
 	releaseRequests := 0
 	server := releaseServer(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/version.json":
-			// Exactly the shape this repo publishes: no sha256 key at all.
 			w.Header().Set("Content-Type", "application/json")
-			json.MarshalWrite(w, map[string]any{
-				"downloadUrl":   "https://example.invalid/releases/latest",
-				"latestVersion": "1.9.7",
-				"releaseNotes":  "notes",
-			})
+			w.Write(manifest)
 		case r.URL.Path == "/repos/owner/repo/releases/latest":
 			releaseRequests++
 			w.Header().Set("Content-Type", "application/json")
 			json.MarshalWrite(w, map[string]any{
-				"tag_name": "v1.9.7",
+				"tag_name": "v" + stable.LatestVersion,
 				"body":     "notes",
 				"assets": []map[string]any{
 					{"name": assetName, "browser_download_url": base + assetName},
@@ -752,8 +756,8 @@ func TestCheckUpdate_ManifestWithoutDigestFallsThroughToReleaseDigest(t *testing
 		// the digest) was filled from the release feed.
 		t.Errorf("Source = %q, want manifest: the pin is the answer, the feed only fills the digest", info.Source)
 	}
-	if !info.HasUpdate || info.LatestVersion != "1.9.7" {
-		t.Fatalf("expected 1.9.7 to be reported as available, got %+v", info)
+	if !info.HasUpdate || info.LatestVersion != stable.LatestVersion || info.DownloadURL != base+assetName {
+		t.Fatalf("expected the stable release's platform binary, got %+v", info)
 	}
 }
 

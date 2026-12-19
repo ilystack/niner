@@ -143,11 +143,8 @@ var githubReleasesAPI = lo.CoalesceOrEmpty(os.Getenv("UPSTREAM_API_BASE"), "http
 // actually produce an installable update. Since #72 made the digest mandatory,
 // a manifest that carries no sha256 is a dead end: PerformSelfUpdate refuses
 // every install that reaches it, and the fallback that CAN fill the digest from
-// the release's SHA256SUMS.txt would never run. version.json ships exactly
-// three keys — downloadUrl, latestVersion, releaseNotes — so taking it on trust
-// made the checksum path unreachable in production and broke `niner
-// update` outright. A manifest without a digest therefore falls through to
-// the GitHub Releases API, and its version metadata is used only if that fails too.
+// the release's SHA256SUMS.txt would never run. The stable manifest omits
+// downloadUrl so the release feed supplies the platform binary and its digest.
 //
 // The version a manifest advertises is a pin, not a hint (opt85): when the
 // feed answers a DIFFERENT version, the manual update still installs the
