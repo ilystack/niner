@@ -296,10 +296,13 @@
       </div>
     {:else}
       <div class="text-center mb-8 flex flex-col items-center">
-        <div class="size-14 rounded-2xl bg-surface border border-border-subtle shadow-[var(--shadow-warm)] flex items-center justify-center p-2.5 mb-4">
-          <img src={displayBrandLogo} alt={displayBrandName} class="w-full h-full object-contain" />
-        </div>
-        <h1 class="text-3xl font-bold text-primary mb-2">{displayBrandName}</h1>
+        <h1 class="mb-4">
+          <img
+            src={displayBrandLogo}
+            alt={displayBrandName}
+            class="w-48 h-16 {loginLogo ? 'object-contain' : 'object-cover'}"
+          />
+        </h1>
         {#if appTagline}
           <p class="text-sm text-text-muted mb-1">{appTagline}</p>
         {/if}
@@ -544,7 +547,7 @@
                 {/if}
 
                 <div class="flex flex-col gap-2">
-                  <label for="login-password" class="text-sm font-medium text-text-main">Password</label>
+                  <label for="login-password" class="sr-only">Password</label>
                   <div class="relative">
                     <input
                       id="login-password"

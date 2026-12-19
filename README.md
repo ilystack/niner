@@ -225,6 +225,6 @@ $env:HOST = '127.0.0.1'
 
 ## Credits and license
 
-Niner is a fork of [9router-go](https://github.com/luqman-v1/9router-go), the Go port of [9Router](https://github.com/decolua/9router). Thanks to the maintainers and contributors of both projects.
+Niner is a fork.
 
 Released under the [MIT License](./LICENSE).
