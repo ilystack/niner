@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: write
+  packages: write
 
 jobs:
   release:
@@ -30,30 +31,50 @@ jobs:
           bun install --frozen-lockfile
           bun run build
 
-      - name: Setup Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-
       - name: Resolve release metadata
         id: meta
+        env:
+          TAG: ${{ inputs.tag }}
         run: |
-          TAG="${{ github.event.inputs.tag }}"
           if [ -z "$TAG" ]; then
-            if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            if [[ "$GITHUB_REF" == refs/tags/* ]]; then
               TAG="${GITHUB_REF_NAME}"
             else
               TAG="v$(tr -d '[:space:]' < VERSION)"
             fi
           fi
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*)?$ ]]; then
+            echo "Expected a release tag like v1.2.3 or v1.2.3-exp.1" >&2
+            exit 1
+          fi
           VER="${TAG#v}"
+          if [[ "$VER" != "$(cat VERSION)" ]]; then
+            echo "The release tag must match the dashboard and source build VERSION" >&2
+            exit 1
+          fi
+          STABLE=$(jq -er '.latestVersion' version.json)
+          if [[ "$STABLE" == *-* || ( "$VER" != *-* && "$STABLE" != "$VER" ) ]]; then
+            echo "version.json must advertise the stable release" >&2
+            exit 1
+          fi
           PRERELEASE=false
+          CHANNEL=latest
           if [[ "$VER" == *-* ]]; then
             PRERELEASE=true
+            CHANNEL=exp
           fi
+          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          echo "channel=$CHANNEL" >> "$GITHUB_OUTPUT"
+          GO_VERSION=$(bash scripts/go-version.sh)
+          echo "go_version=$GO_VERSION" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=$VER" >> "$GITHUB_OUTPUT"
           echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ steps.meta.outputs.go_version }}
 
       - name: Cross-compile binaries
         env:
@@ -76,10 +97,87 @@ jobs:
           (cd dist && sha256sum niner-* > SHA256SUMS.txt)
           cat dist/SHA256SUMS.txt
 
+      - name: Set up QEMU for the ARM64 runtime
+        uses: docker/setup-qemu-action@v4
+        with:
+          platforms: arm64
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Verify both runtime images before publishing
+        env:
+          GO_VERSION: ${{ steps.meta.outputs.go_version }}
+          INITIAL_PASSWORD: compose-validation-only
+          POSTGRES_PASSWORD: compose-validation-only
+        run: |
+          docker compose config --quiet
+          docker compose -f deploy/docker-compose.yml config --quiet
+          for arch in amd64 arm64; do
+            docker buildx build --load --target release --platform "linux/$arch" \
+              --build-arg GO_VERSION="$GO_VERSION" -t "niner:check-$arch" .
+            # Exercise the published image and the fallback for unmarked containers.
+            for method in docker-run container; do
+              args=(--rm --platform "linux/$arch" --network none -e AUTO_UPDATE=true)
+              expected="Docker Run"
+              if [[ "$method" == container ]]; then
+                args+=(-e NINER_INSTALL_METHOD=)
+                expected="Container"
+              fi
+              if output=$(docker run "${args[@]}" "niner:check-$arch" update 2>&1); then
+                echo "Container unexpectedly accepted a binary update" >&2
+                exit 1
+              fi
+              grep -F "Binary updates are disabled for $expected" <<< "$output"
+            done
+          done
+
+      - name: Check Compose rebuilds and volume reuse
+        env:
+          GO_VERSION: ${{ steps.meta.outputs.go_version }}
+          INITIAL_PASSWORD: compose-validation-only
+        run: |
+          trap 'docker compose down' EXIT
+          docker compose up -d --build
+          check_status() {
+            curl -fsS --retry 15 --retry-all-errors --retry-delay 2 http://127.0.0.1:20130/api/version/status |
+              jq -e '.installation.method == "docker-compose-build" and
+                     .installation.canSelfUpdate == false and .autoUpdateEnabled == false'
+          }
+          check_status
+          docker compose exec -T niner touch /data/volume-check
+          docker compose up -d --force-recreate
+          check_status
+          docker compose exec -T niner test -f /data/volume-check
+
+      - name: Sign in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish Docker image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: release
+          platforms: linux/amd64,linux/arm64
+          build-args: GO_VERSION=${{ steps.meta.outputs.go_version }}
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
+            ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.channel }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.meta.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
+          target_commitish: ${{ github.sha }}
           prerelease: ${{ steps.meta.outputs.prerelease }}
           generate_release_notes: true
           files: dist/*

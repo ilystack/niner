@@ -4,7 +4,7 @@
 
 Point your editor and CLI at Niner once. Give them a model name like `coding`, then change which providers handle those requests from the dashboard. The Go binary includes the Svelte dashboard and uses SQLite by default.
 
-[Windows](#windows) · [macOS](#macos) · [Linux](#linux) · [Android](#android) · [Docker](#docker) · [Build from source](#build-from-source) · [Releases](https://github.com/ilystack/niner/releases)
+[Windows](#windows) · [macOS](#macos) · [Linux](#linux) · [Android](#android) · [Docker](#docker) · [Updates](#updating-niner) · [Build from source](#build-from-source) · [Releases](https://github.com/ilystack/niner/releases)
 
 ## How routing works
 
@@ -141,6 +141,63 @@ docker compose logs -f niner
 ```
 
 Use `docker compose down` to stop and remove the container. Compose keeps its project-scoped data volume by default. Switching between Compose and `docker run` creates separate data volumes unless you explicitly reuse one.
+
+#### Prebuilt Docker images
+
+The [release workflow](./.github/workflows/release.yml) publishes Linux AMD64 and ARM64 images to GitHub Container Registry. Stable releases use `ghcr.io/ilystack/niner:latest`, prereleases use `:exp`, and each release also gets its Git tag. Check [the package](https://github.com/ilystack/niner/pkgs/container/niner) for available tags. Releases before image publishing was added, including v1.0.1, require a local build.
+
+GHCR creates private packages by default. After the first publish, maintainers must set [package visibility](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility) to public for anonymous pulls.
+
+For a new SQLite deployment using a published image, save this as `compose.yaml` in a dedicated directory. Set `INITIAL_PASSWORD` in a private `.env` beside it and run `docker compose up -d` there.
+
+```yaml
+services:
+  niner:
+    image: ghcr.io/ilystack/niner:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:20130:20130"
+    environment:
+      DATA_DIR: /data
+      INITIAL_PASSWORD: ${INITIAL_PASSWORD:?Set INITIAL_PASSWORD in .env}
+      NINER_INSTALL_METHOD: docker-compose
+    volumes:
+      - niner-data:/data
+volumes:
+  niner-data:
+```
+
+## Updating Niner
+
+**Already running the repository's Compose stack on a VPS?** Run these commands on the host from your original Niner checkout on `main`. Older dashboards can still show `niner update` until you rebuild once. Keep the same Compose project name, volume and `.env`. Check that `GO_VERSION` and `INITIAL_PASSWORD` are set. The current stack binds to localhost, so use a local reverse proxy or [SSH tunnel](#linux) for remote access.
+
+```sh
+git pull --ff-only &&
+  GO_VERSION="$(bash scripts/go-version.sh)" &&
+  export GO_VERSION &&
+  docker compose up -d --build &&
+  docker compose exec niner niner version
+```
+
+This sets the Go version for the current shell after pulling. Keep `GO_VERSION` in your private `.env` in sync with `bash scripts/go-version.sh` for future sessions. If it already matches and `INITIAL_PASSWORD` is nonempty, the dashboard shortcut is sufficient.
+
+```sh
+git pull --ff-only && docker compose up -d --build
+```
+
+Back up the database before upgrading. Never use `docker compose down -v` during an upgrade. For the PostgreSQL stack, keep the original `POSTGRES_PASSWORD` and `INITIAL_PASSWORD` in `deploy/.env` and confirm that `db` is healthy before updating only `router`.
+
+The sidebar shows **Update guide** for containers and source checkouts. **Copy command** copies the command for the detected installation. Run Docker commands on the host. Niner does not require access to the Docker socket. Binary replacement and automatic installation are disabled for managed deployments, including when `AUTO_UPDATE=true`. Release notifications stay enabled.
+
+| Installation | How to update |
+| --- | --- |
+| Native binary | Use **Update now** or run `niner update`. |
+| Single-service Compose with a registry image | Run `docker compose pull && docker compose up -d` in the Compose directory. Change a pinned tag first. |
+| [PostgreSQL stack](./deploy/docker-compose.yml) | From `deploy/`, run `docker compose pull router && docker compose up -d --no-deps router` to leave PostgreSQL running. |
+| Docker Run | Pull the new image or rebuild `niner:local`. Recreate the container with the original volume, environment, ports and other options. Restarting the old container keeps the old image. |
+| `go run` | Pull the changes, [rebuild the dashboard](#build-from-source), then restart the Go process. |
+
+The supplied Compose files and images set `NINER_INSTALL_METHOD` automatically. For custom deployments, set it in the **container or process environment**. Use `docker-compose-build` for the repository stack, `docker-compose` for a registry-backed stack, `docker-run` for the published image, `docker-build` for the local image, or `source` for a development checkout. Use `container` for other orchestrators. Container markers alone cannot tell Niner how the host launched it. An unrecognized container gets generic guidance without a guessed command. Inspect `installation` in `GET /api/version` to verify the result.
 
 ## First request
 

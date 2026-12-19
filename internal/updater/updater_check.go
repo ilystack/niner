@@ -118,16 +118,17 @@ func checkGitHubReleases(ctx context.Context, apiURL string) (*UpdateInfo, error
 	current := strings.TrimPrefix(CurrentVersion, "v")
 	hasUpdate := CompareVersions(latestVersion, current) > 0
 
-	downloadURL := matchReleaseAsset(release.Assets, runtime.GOOS, runtime.GOARCH)
-
 	// A missing digest only disables the install: PerformSelfUpdate refuses to
 	// rename over the running binary without one, and the user can still see
 	// the release notes and update manually.
-	sha256 := ""
-	if digest, err := lookupAssetSHA256(ctx, release.Assets, downloadURL); err != nil {
-		logChecksumLookupFailure(latestVersion, err)
-	} else {
-		sha256 = digest
+	var downloadURL, sha256 string
+	if CurrentInstallation().CanSelfUpdate {
+		downloadURL = matchReleaseAsset(release.Assets, runtime.GOOS, runtime.GOARCH)
+		if digest, err := lookupAssetSHA256(ctx, release.Assets, downloadURL); err != nil {
+			logChecksumLookupFailure(latestVersion, err)
+		} else {
+			sha256 = digest
+		}
 	}
 
 	return &UpdateInfo{

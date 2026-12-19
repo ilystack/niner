@@ -12,6 +12,7 @@ ARG GO_VERSION
 # Output in web/dist is static HTML/JS/CSS, architecture-agnostic, and shared across targets.
 FROM --platform=$BUILDPLATFORM oven/bun:1-alpine AS web-builder
 WORKDIR /app/web
+COPY VERSION /app/VERSION
 COPY web/package.json web/bun.lock ./
 RUN --mount=type=cache,target=/root/.bun/install/cache bun install --frozen-lockfile
 COPY web/ ./
@@ -39,11 +40,21 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} \
     go build -ldflags="-s -w -X 'niner/proxy/internal/updater.CurrentVersion=${VERSION}'" -o niner ./cmd/niner/
 
-# Stage 3: Minimal runtime image for target platform
-FROM alpine:3.21
+# Shared by locally built and published images.
+FROM alpine:3.21 AS runtime
 RUN apk add --no-cache ca-certificates tzdata
-COPY --from=builder /app/niner /usr/local/bin/niner
 # Docker forwards to the container interface. Restrict the host port at publish time.
 ENV HOST=0.0.0.0 STRICT_SSL=true ALLOW_PRIVATE_NETWORKING=false
 EXPOSE 20130
 ENTRYPOINT ["niner"]
+
+# GitHub Actions reuses the checksummed Linux binaries for both architectures.
+FROM runtime AS release
+ARG TARGETARCH
+ENV NINER_INSTALL_METHOD=docker-run
+COPY --chmod=0755 dist/niner-linux-${TARGETARCH} /usr/local/bin/niner
+
+# Keep the default docker build path independent of release artifacts.
+FROM runtime AS local
+ENV NINER_INSTALL_METHOD=docker-build
+COPY --from=builder /app/niner /usr/local/bin/niner

@@ -29,6 +29,9 @@ var selfExecutable = os.Executable
 // The downloaded asset (after archive extraction) is verified against expectedSHA256 before the binary is written
 // to disk, and a mismatch aborts the update and keeps the running binary intact.
 func PerformSelfUpdate(downloadURL, expectedSHA256 string) error {
+	if err := CheckSelfUpdate(); err != nil {
+		return err
+	}
 	if downloadURL == "" {
 		return fmt.Errorf("missing download URL for platform %s_%s", runtime.GOOS, runtime.GOARCH)
 	}

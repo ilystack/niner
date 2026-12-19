@@ -1,16 +1,17 @@
 package chat
 
 import (
+	"fmt"
+	"io"
+	"net/http"
+	"time"
+
 	"niner/proxy/internal/changelogfrag"
 	json "niner/proxy/internal/fastjson"
 	"niner/proxy/internal/handlerutil"
 	"niner/proxy/internal/log"
 	"niner/proxy/internal/middleware"
 	"niner/proxy/internal/updater"
-	"fmt"
-	"io"
-	"net/http"
-	"time"
 )
 
 // HandleHealth responds with a simple health check status.
@@ -95,6 +96,12 @@ func (h *ChatHandler) HandleToggleAutoUpdate(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	if body.Enabled {
+		if err := updater.CheckSelfUpdate(); err != nil {
+			handlerutil.WriteJSONError(w, http.StatusConflict, err.Error())
+			return
+		}
+	}
 	updater.SetAutoUpdate(body.Enabled)
 	if h.Repo != nil {
 		if err := h.Repo.SetAutoUpdate(body.Enabled); err != nil {
@@ -120,6 +127,10 @@ func (h *ChatHandler) HandleCheckUpdate(w http.ResponseWriter, r *http.Request) 
 
 // HandleTriggerUpdate performs immediate self-updating if an update is available and restarts gracefully.
 func (h *ChatHandler) HandleTriggerUpdate(w http.ResponseWriter, r *http.Request) {
+	if err := updater.CheckSelfUpdate(); err != nil {
+		handlerutil.WriteJSONError(w, http.StatusConflict, err.Error())
+		return
+	}
 	info, err := updater.CheckUpdate(r.Context())
 	if err != nil {
 		handlerutil.WriteJSONError(w, http.StatusBadGateway, fmt.Sprintf("check update failed: %v", err))

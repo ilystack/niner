@@ -165,7 +165,13 @@ func buildApp(self string) *cli.App {
 					fmt.Printf("niner version %s (%s/%s)\n", info.CurrentVersion, info.OS, info.Arch)
 					fmt.Printf("Latest version: %s\n", info.LatestVersion)
 					if info.HasUpdate {
-						fmt.Printf("\n🚀 NEW UPDATE AVAILABLE! (%s)\nNotes: %s\nRun 'niner update' to install.\n", info.LatestVersion, info.ReleaseNotes)
+						fmt.Printf("\nNew version available: %s\nNotes: %s\n", info.LatestVersion, info.ReleaseNotes)
+						if info.Installation.Instructions != "" {
+							fmt.Println(info.Installation.Instructions)
+						}
+						if info.Installation.Command != "" {
+							fmt.Println(info.Installation.Command)
+						}
 					} else {
 						fmt.Println("App is up to date.")
 					}
@@ -176,6 +182,9 @@ func buildApp(self string) *cli.App {
 				Name:  "update",
 				Usage: "Check and perform self-update to the latest version",
 				Action: func(cCtx *cli.Context) error {
+					if err := updater.CheckSelfUpdate(); err != nil {
+						return err
+					}
 					fmt.Printf("Checking for updates (current: %s)...\n", updater.CurrentVersion)
 					info, err := updater.CheckUpdate(cCtx.Context)
 					if err != nil {

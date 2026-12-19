@@ -116,7 +116,7 @@ func ProvideServer(p ServerParams) *http.Server {
 				}
 			}
 			updater.StartBackgroundCheck(shutdown.Context(), autoUpdate)
-			log.Printf("[config] auto-update enabled=%v", autoUpdate)
+			log.Printf("[config] installation=%s auto-update enabled=%v", updater.CurrentInstallation().Method, updater.IsAutoUpdateEnabled())
 
 			catalogPath := filepath.Join(filepath.Dir(p.Config.DatabasePath), "model-catalog.json")
 			providers.StartBackgroundCatalogSync(shutdown.Context(), nil, catalogPath)

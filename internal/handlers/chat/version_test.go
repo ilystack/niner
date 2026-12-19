@@ -66,6 +66,13 @@ func TestHandleToggleAutoUpdate(t *testing.T) {
 
 	handler.HandleToggleAutoUpdate(rec, req)
 
+	if !updater.CurrentInstallation().CanSelfUpdate {
+		if rec.Code != http.StatusConflict || updater.IsAutoUpdateEnabled() {
+			t.Fatalf("managed install accepted auto-update: %d %s", rec.Code, rec.Body.String())
+		}
+		return
+	}
+	t.Cleanup(func() { updater.SetAutoUpdate(false) })
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
 	}
@@ -141,6 +148,12 @@ func TestHandleTriggerUpdate_UpToDate(t *testing.T) {
 
 	handler.HandleTriggerUpdate(rec, req)
 
+	if !updater.CurrentInstallation().CanSelfUpdate {
+		if rec.Code != http.StatusConflict {
+			t.Fatalf("expected 409 for a managed install, got %d", rec.Code)
+		}
+		return
+	}
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", rec.Code)
 	}
@@ -149,6 +162,37 @@ func TestHandleTriggerUpdate_UpToDate(t *testing.T) {
 	json.Unmarshal(rec.Body.Bytes(), &res)
 	if res["status"] != "up_to_date" {
 		t.Errorf("expected status 'up_to_date', got %v", res["status"])
+	}
+}
+
+func TestContainerUpdateEndpoints(t *testing.T) {
+	t.Setenv("NINER_INSTALL_METHOD", "docker-compose-build")
+	t.Setenv("UPDATE_URL", "http://127.0.0.1:1/unreachable")
+	database, cleanup := setupChatTestDB(t)
+	defer cleanup()
+	repo := db.NewRepo(database)
+	handler := NewChatHandler(repo, nil)
+	for _, tc := range []struct {
+		path string
+		call http.HandlerFunc
+	}{
+		{"/api/version/update", handler.HandleTriggerUpdate},
+		{"/api/version/auto-update", handler.HandleToggleAutoUpdate},
+	} {
+		rec := httptest.NewRecorder()
+		tc.call(rec, httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(`{"enabled":true}`)))
+		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "docker compose up -d --build") {
+			t.Errorf("%s: expected host instructions before any network check, got %d %s", tc.path, rec.Code, rec.Body.String())
+		}
+	}
+	settings, err := repo.GetSettings()
+	if err != nil || settings.AutoUpdate {
+		t.Fatalf("unexpected persisted auto-update setting, err=%v", err)
+	}
+	rec := httptest.NewRecorder()
+	handler.HandleToggleAutoUpdate(rec, httptest.NewRequest(http.MethodPost, "/api/version/auto-update", strings.NewReader(`{"enabled":false}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("disabling auto-update should still work: %d", rec.Code)
 	}
 }
 

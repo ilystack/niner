@@ -8,7 +8,7 @@ services:
       POSTGRES_DB: router
       POSTGRES_USER: router
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
-      # Tuning dasar untuk workload write-heavy
+      # Database checksums for the persistent PostgreSQL volume.
       POSTGRES_INITDB_ARGS: "--data-checksums"
     command:
       - postgres
@@ -41,7 +41,6 @@ services:
 
   router:
     image: ghcr.io/ilystack/niner:latest
-    # atau build: . kalau build lokal
     restart: unless-stopped
     depends_on:
       db:
@@ -51,6 +50,8 @@ services:
       DB_MAX_CONNS: "50"
       DB_MAX_IDLE_CONNS: "10"
       HOST: "0.0.0.0"
+      NINER_INSTALL_METHOD: docker-compose
+      NINER_COMPOSE_SERVICE: router
       INITIAL_PASSWORD: ${INITIAL_PASSWORD:?Set INITIAL_PASSWORD in .env}
       STRICT_SSL: "true"
       ALLOW_PRIVATE_NETWORKING: ${ALLOW_PRIVATE_NETWORKING:-false}
@@ -58,7 +59,7 @@ services:
     ports:
       - "127.0.0.1:20130:20130"
     networks: [backend]
-    # Kalau butuh data SQLite lama untuk migrasi pertama:
+    # Optional read-only SQLite mount for the initial migration:
     # volumes:
     #   - ~/.niner:/root/.niner:ro
 
@@ -77,7 +78,7 @@ services:
         niner db export --from /sqlite-src/data.sqlite --out /migrate/ &&
         niner db import --to $$DATABASE_URL --from /migrate/
       "
-    profiles: ["migrate"]   # hanya jalan kalau: docker compose --profile migrate up migrate
+    profiles: ["migrate"]   # Run explicitly with docker compose --profile migrate up migrate
 
 volumes:
   pgdata:

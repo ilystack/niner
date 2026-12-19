@@ -192,6 +192,13 @@ export interface CustomModelBatchEntry {
 
 export interface SystemVersionInfo {
   currentVersion: string
+  installation?: {
+    method: string
+    label: string
+    canSelfUpdate: boolean
+    command?: string
+    instructions?: string
+  }
   latestVersion?: string
   hasUpdate?: boolean
   downloadUrl?: string

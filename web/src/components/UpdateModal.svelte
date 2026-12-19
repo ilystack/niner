@@ -1,6 +1,7 @@
 <script lang="ts">
   import { api, type SystemVersionInfo } from '../api/client'
-  import { marked } from 'marked'
+  import { renderMarkdown } from '../lib/markdown'
+  import { updateGuide } from '../lib/updateGuide'
   import { copyToClipboard } from '../lib/clipboard'
   import { pushEscapeHandler } from '../lib/ui/escapeStack'
 
@@ -29,15 +30,9 @@
   // operation was cancelled and must not act.
   let shutdownToken = 0
 
-  const INSTALL_CMD = 'niner update'
-
-  marked.setOptions({ gfm: true, breaks: true })
-
-  // marked.parse is synchronous unless `async` is set, so it returns a string
-  // and must not be chained with .then().
-  function toHtml(md: string): string {
-    return marked.parse(md, { async: false }) as string
-  }
+  const installation = $derived(updateGuide(updateInfo))
+  const managed = $derived(!installation.canSelfUpdate)
+  const installCommand = $derived(installation.command)
 
   $effect(() => {
     const key = updateInfo?.latestVersion ?? ''
@@ -46,7 +41,7 @@
     releaseNotesHtml = ''
     isLoadingChangelog = false
     if (updateInfo?.releaseNotes) {
-      releaseNotesHtml = toHtml(updateInfo.releaseNotes)
+      releaseNotesHtml = renderMarkdown(updateInfo.releaseNotes)
       return
     }
     isLoadingChangelog = true
@@ -54,7 +49,7 @@
       .getChangelog()
       .then((md) => {
         // Ignore a response that arrived after the version moved on.
-        if (md && notesForKey === key) releaseNotesHtml = toHtml(md)
+        if (md && notesForKey === key) releaseNotesHtml = renderMarkdown(md)
       })
       .catch(() => {})
       .finally(() => {
@@ -80,6 +75,7 @@
     shutdownToken++
     shutdownPending = false
     clearShutdownTimer()
+    copied = false
     updateStatus = 'idle'
     updateMsg = ''
     isOpen = false
@@ -100,10 +96,14 @@
   })
 
   async function copyInstallCmd(): Promise<boolean> {
-    const ok = await copyToClipboard(INSTALL_CMD)
+    if (!installCommand) return false
+    const ok = await copyToClipboard(installCommand)
     if (!ok) {
+      updateStatus = 'error'
+      updateMsg = 'Could not copy the command. Select the text and copy it manually.'
       return false
     }
+    updateStatus = 'idle'
     copied = true
     setTimeout(() => {
       copied = false
@@ -122,6 +122,7 @@
   }
 
   async function handleAutoUpdate() {
+    if (managed) return
     // An auto update and a manual shutdown must never both be in flight:
     // cancel the countdown and invalidate a clipboard write still in the air.
     clearShutdownTimer()
@@ -145,18 +146,14 @@
   }
 
   async function handleCopyAndShutdown() {
-    if (shutdownPending || shutdownTimer !== null) return
+    if (managed || shutdownPending || shutdownTimer !== null) return
     const token = ++shutdownToken
     shutdownPending = true
     const didCopy = await copyInstallCmd()
     // Dismissed (or superseded) while the clipboard call was in flight.
     if (token !== shutdownToken) return
     shutdownPending = false
-    if (!didCopy) {
-      updateStatus = 'error'
-      updateMsg = `Could not copy "${INSTALL_CMD}". Copy it manually before stopping the server.`
-      return
-    }
+    if (!didCopy) return
     let remaining = 5
     shutdownCountdown = remaining
     shutdownTimer = setInterval(() => {
@@ -183,6 +180,9 @@
     ></div>
 
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="niner-update-title"
       class="relative w-full max-w-2xl bg-surface border border-border-subtle rounded-2xl shadow-2xl p-6 flex flex-col gap-4 z-10 animate-in fade-in zoom-in-95 max-h-[90vh] overflow-y-auto custom-scrollbar"
     >
       <div class="flex items-center justify-between pb-3 border-b border-border-subtle">
@@ -191,11 +191,11 @@
             <span class="material-symbols-outlined text-[20px]">upgrade</span>
           </div>
           <div>
-            <h2 class="text-base font-semibold text-text-main">
-              Update niner{updateInfo?.latestVersion ? ` to v${updateInfo.latestVersion}` : ''}
+            <h2 id="niner-update-title" class="text-base font-semibold text-text-main">
+              Update Niner{updateInfo?.latestVersion ? ` to v${updateInfo.latestVersion}` : ''}
             </h2>
             <p class="text-xs text-text-muted">
-              Current version: v{currentVersion || '1.9.1'}
+              Current version: v{updateInfo?.currentVersion || currentVersion}
             </p>
           </div>
         </div>
@@ -228,22 +228,27 @@
         </div>
       {/if}
 
-      <!-- Terminal Command Box -->
-      <div class="flex flex-col gap-1.5">
-        <span class="text-xs font-medium text-text-muted">Terminal Command</span>
-        <div class="flex items-center gap-2 p-2.5 rounded-xl bg-surface-2 border border-border-subtle">
-          <code class="text-xs font-mono text-amber-600 dark:text-amber-400 flex-1 truncate select-all">
-            {INSTALL_CMD}
-          </code>
-          <button
-            type="button"
-            onclick={copyInstallCmd}
-            class="px-2.5 py-1 text-xs rounded-lg bg-surface hover:bg-surface-3 border border-border-subtle text-text-main transition-colors cursor-pointer shrink-0 flex items-center gap-1"
-          >
-            <span class="material-symbols-outlined text-[14px]">content_copy</span>
-            <span>{copied ? 'Copied!' : 'Copy'}</span>
-          </button>
-        </div>
+      <div class="flex flex-col gap-2">
+        {#if managed}
+          <h3 class="text-sm font-semibold text-text-main">{installation.label}</h3>
+          <p class="text-sm text-text-muted leading-relaxed">{installation.instructions}</p>
+        {:else}
+          <span class="text-xs font-medium text-text-muted">Terminal Command</span>
+        {/if}
+        {#if installCommand}
+          <div class="flex {managed ? 'flex-col sm:flex-row' : ''} items-center gap-2 p-2.5 rounded-xl bg-surface-2 border border-border-subtle">
+            <code class="text-xs font-mono text-amber-700 dark:text-amber-400 flex-1 min-w-0 w-full whitespace-pre-wrap sm:whitespace-normal wrap-anywhere select-all">{installCommand.replaceAll(' && ', ' &&\n')}</code>
+            <button
+              type="button"
+              onclick={copyInstallCmd}
+              disabled={isUpdating}
+              class="px-2.5 py-1.5 text-xs rounded-lg bg-surface hover:bg-surface-3 border border-border-subtle text-text-main transition-colors cursor-pointer shrink-0 flex items-center gap-1 self-end sm:self-auto"
+            >
+              <span class="material-symbols-outlined text-[15px]!" aria-hidden="true">{copied ? 'check' : 'content_copy'}</span>
+              <span>{copied ? 'Copied!' : 'Copy'}</span>
+            </button>
+          </div>
+        {/if}
       </div>
 
       {#if updateStatus === 'updating'}
@@ -257,7 +262,7 @@
           <span>{updateMsg}</span>
         </div>
       {:else if updateStatus === 'error'}
-        <div class="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-red-600 dark:text-red-400 flex items-center gap-2 text-xs">
+        <div role="alert" class="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-red-600 dark:text-red-400 flex items-center gap-2 text-xs">
           <span class="material-symbols-outlined text-[18px]">error</span>
           <span>{updateMsg}</span>
         </div>
@@ -271,25 +276,27 @@
           disabled={isUpdating}
           class="px-3.5 py-2 text-xs font-medium rounded-lg text-text-muted hover:text-text-main hover:bg-surface-2 transition-colors cursor-pointer"
         >
-          Cancel
+          {managed ? 'Done' : 'Cancel'}
         </button>
-        <button
-          type="button"
-          onclick={handleCopyAndShutdown}
-          disabled={isUpdating || shutdownCountdown > 0}
-          class="px-3.5 py-2 text-xs font-medium rounded-lg border border-border-subtle text-text-main hover:bg-surface-2 transition-colors cursor-pointer"
-        >
-          {shutdownCountdown > 0 ? `Stopping in ${shutdownCountdown}s...` : 'Copy & Shutdown'}
-        </button>
-        <button
-          type="button"
-          onclick={handleAutoUpdate}
-          disabled={isUpdating}
-          class="px-4 py-2 text-xs font-semibold rounded-lg bg-primary hover:bg-primary-hover text-white transition-colors cursor-pointer flex items-center gap-1.5 shadow-sm"
-        >
-          <span class="material-symbols-outlined text-[16px]">autorenew</span>
-          <span>{isUpdating ? 'Updating...' : 'Auto Update'}</span>
-        </button>
+        {#if !managed}
+          <button
+            type="button"
+            onclick={handleCopyAndShutdown}
+            disabled={isUpdating || shutdownCountdown > 0}
+            class="px-3.5 py-2 text-xs font-medium rounded-lg border border-border-subtle text-text-main hover:bg-surface-2 transition-colors cursor-pointer"
+          >
+            {shutdownCountdown > 0 ? `Stopping in ${shutdownCountdown}s...` : 'Copy & Shutdown'}
+          </button>
+          <button
+            type="button"
+            onclick={handleAutoUpdate}
+            disabled={isUpdating}
+            class="px-4 py-2 text-xs font-semibold rounded-lg bg-primary hover:bg-primary-hover text-white transition-colors cursor-pointer flex items-center gap-1.5 shadow-sm"
+          >
+            <span class="material-symbols-outlined text-[16px]">autorenew</span>
+            <span>{isUpdating ? 'Updating...' : 'Auto Update'}</span>
+          </button>
+        {/if}
       </div>
     </div>
   </div>
@@ -304,7 +311,7 @@
       </div>
       <h2 class="text-lg font-semibold text-text-main mb-1">Server Stopped</h2>
       <p class="text-xs text-text-muted mb-4">
-        Now run <code class="px-1.5 py-0.5 rounded bg-surface-2 font-mono text-amber-500">niner update</code> in your terminal.
+        Now run <code class="px-1.5 py-0.5 rounded bg-surface-2 font-mono text-amber-500">{installCommand}</code> in your terminal.
       </p>
       <button
         type="button"

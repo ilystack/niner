@@ -40,36 +40,38 @@ var (
 
 // UpdateInfo holds detailed version and asset information.
 type UpdateInfo struct {
-	CurrentVersion string `json:"currentVersion"`
-	LatestVersion  string `json:"latestVersion"`
-	HasUpdate      bool   `json:"hasUpdate"`
-	DownloadURL    string `json:"downloadUrl"`
-	ReleaseNotes   string `json:"releaseNotes"`
-	GoVersion      string `json:"goVersion"`
-	OS             string `json:"os"`
-	Arch           string `json:"arch"`
-	CheckedAt      string `json:"checkedAt"`
-	SHA256         string `json:"sha256,omitempty"`
-	Source         string `json:"source,omitempty"` // "manifest" or "github_releases"
+	Installation   Installation `json:"installation"`
+	CurrentVersion string       `json:"currentVersion"`
+	LatestVersion  string       `json:"latestVersion"`
+	HasUpdate      bool         `json:"hasUpdate"`
+	DownloadURL    string       `json:"downloadUrl"`
+	ReleaseNotes   string       `json:"releaseNotes"`
+	GoVersion      string       `json:"goVersion"`
+	OS             string       `json:"os"`
+	Arch           string       `json:"arch"`
+	CheckedAt      string       `json:"checkedAt"`
+	SHA256         string       `json:"sha256,omitempty"`
+	Source         string       `json:"source,omitempty"` // "manifest" or "github_releases"
 }
 
 // UpdaterStatus represents the live background auto-update engine status.
 type UpdaterStatus struct {
-	CurrentVersion    string      `json:"currentVersion"`
-	LatestVersion     string      `json:"latestVersion"`
-	HasUpdate         bool        `json:"hasUpdate"`
-	AutoUpdateEnabled bool        `json:"autoUpdateEnabled"`
-	UpdateInProgress  bool        `json:"updateInProgress"`
-	LastCheckTime     string      `json:"lastCheckTime,omitempty"`
-	CheckInterval     string      `json:"checkInterval"`
-	CachedInfo        *UpdateInfo `json:"cachedInfo,omitempty"`
+	Installation      Installation `json:"installation"`
+	CurrentVersion    string       `json:"currentVersion"`
+	LatestVersion     string       `json:"latestVersion"`
+	HasUpdate         bool         `json:"hasUpdate"`
+	AutoUpdateEnabled bool         `json:"autoUpdateEnabled"`
+	UpdateInProgress  bool         `json:"updateInProgress"`
+	LastCheckTime     string       `json:"lastCheckTime,omitempty"`
+	CheckInterval     string       `json:"checkInterval"`
+	CachedInfo        *UpdateInfo  `json:"cachedInfo,omitempty"`
 }
 
 // SetAutoUpdate sets the auto-update flag in memory.
 func SetAutoUpdate(enabled bool) {
 	autoUpdateMu.Lock()
 	defer autoUpdateMu.Unlock()
-	autoUpdateEnabled = enabled
+	autoUpdateEnabled = enabled && CurrentInstallation().CanSelfUpdate
 }
 
 // IsAutoUpdateEnabled returns whether auto-update is currently active.
@@ -89,6 +91,7 @@ func GetCachedInfo() *UpdateInfo {
 	}
 
 	return &UpdateInfo{
+		Installation:   CurrentInstallation(),
 		CurrentVersion: CurrentVersion,
 		LatestVersion:  CurrentVersion,
 		HasUpdate:      false,
@@ -121,6 +124,7 @@ func GetStatus() *UpdaterStatus {
 	}
 
 	return &UpdaterStatus{
+		Installation:      installationForVersion(latestVer),
 		CurrentVersion:    CurrentVersion,
 		LatestVersion:     latestVer,
 		HasUpdate:         hasUp,
@@ -175,7 +179,8 @@ func CheckUpdate(ctx context.Context) (*UpdateInfo, error) {
 		manifestErr = fmt.Errorf("no manifest channel configured")
 	}
 	if manifestErr == nil && info != nil {
-		if info.SHA256 != "" || !info.HasUpdate {
+		// Managed deployments need release notes, never a platform executable.
+		if info.SHA256 != "" || !info.HasUpdate || !CurrentInstallation().CanSelfUpdate {
 			cacheUpdateInfo(info)
 			return info, nil
 		}
@@ -229,6 +234,11 @@ func CheckUpdate(ctx context.Context) (*UpdateInfo, error) {
 }
 
 func cacheUpdateInfo(info *UpdateInfo) {
+	info.Installation = installationForVersion(info.LatestVersion)
+	if !info.Installation.CanSelfUpdate {
+		info.DownloadURL = ""
+		info.SHA256 = ""
+	}
 	cacheMu.Lock()
 	defer cacheMu.Unlock()
 	cachedInfo = info
@@ -283,6 +293,12 @@ func runCheckCycle(ctx context.Context) {
 
 	if !info.HasUpdate {
 		log.Debug("updater", "niner is up to date", "version", info.CurrentVersion)
+		return
+	}
+
+	if !info.Installation.CanSelfUpdate {
+		log.Info("updater", "Update available through the deployment tool",
+			"latest", info.LatestVersion, "installation", info.Installation.Label, "command", info.Installation.Command)
 		return
 	}
 

@@ -30,7 +30,7 @@ const REPO_ROOT = resolve(import.meta.dirname, '..', '..')
 // Checked before the spawn, in startDashboard: bun reports a rejected beforeAll
 // as a 5s hook timeout followed by an afterAll crash on the undefined handle,
 // so one missing file used to read as six failures.
-const BINARY = join(REPO_ROOT, process.platform === 'win32' ? 'niner.exe' : 'niner')
+const BINARY = process.env.NINER_E2E_BINARY || join(REPO_ROOT, process.platform === 'win32' ? 'niner.exe' : 'niner')
 
 export interface Dashboard {
   page: Page
@@ -51,7 +51,7 @@ export interface Dashboard {
  * each file in its own process: two suites booting on one port would race, and
  * the loser's `afterAll` would close a browser the winner was still driving.
  */
-export async function startDashboard(port: number): Promise<Dashboard> {
+export async function startDashboard(port: number, env: Record<string, string> = {}): Promise<Dashboard> {
   if (!existsSync(BINARY)) {
     throw new Error(`gateway binary not found at ${BINARY}; build it before running the e2e suite`)
   }
@@ -61,6 +61,7 @@ export async function startDashboard(port: number): Promise<Dashboard> {
     cwd: REPO_ROOT,
     env: {
       ...process.env,
+      ...env,
       DATA_DIR: dataDir,
       PORT: String(port),
       INITIAL_PASSWORD: PASSWORD,
@@ -76,7 +77,7 @@ export async function startDashboard(port: number): Promise<Dashboard> {
   const baseURL = `http://127.0.0.1:${port}`
   await waitForServer(baseURL, server)
 
-  const browser: Browser = await chromium.launch()
+  const browser: Browser = await chromium.launch({ executablePath: process.env.NINER_E2E_CHROMIUM || undefined })
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
 
   await page.goto(`${baseURL}/login`)

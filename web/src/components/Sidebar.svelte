@@ -1,6 +1,7 @@
 <script lang="ts">
   import { api, type SystemVersionInfo } from '../api/client'
   import { copyToClipboard } from '../lib/clipboard'
+  import { updateGuide } from '../lib/updateGuide'
   import { TAB_ROUTES, type ActiveTab } from '../lib/router'
   import { isNavLinkActive, NAV_GROUPS, orderedNavGroups } from '../lib/nav'
   import { navBadgeFor } from '../lib/navBadges'
@@ -51,7 +52,9 @@
   // opens that card sees exactly what the sidebar showed before.
   const displayBrandName = $derived(brandName || 'niner')
   const displayBrandLogo = $derived(brandLogo || '/icons/logo.webp')
-  const INSTALL_CMD = 'niner update'
+  const installation = $derived(updateGuide(updateInfo))
+  const managed = $derived(!installation.canSelfUpdate)
+  const installCommand = $derived(installation.command)
   let copied = $state(false)
 
   // Which accordions are open, by id, and which labelled groups are collapsed.
@@ -146,7 +149,11 @@
   })
 
   async function copyInstallCmd() {
-    await copyToClipboard(INSTALL_CMD)
+    if (!installCommand) return
+    if (!(await copyToClipboard(installCommand))) {
+      showUpdateModal = true
+      return
+    }
     copied = true
     setTimeout(() => {
       copied = false
@@ -251,33 +258,53 @@
       {/if}
     </a>
 
-    <!-- Update notification banner below version (matches upstream niner) -->
-    {#if updateInfo && updateInfo.hasUpdate}
+    {#if updateInfo?.hasUpdate && iconRail}
+      <button
+        type="button"
+        onclick={() => (showUpdateModal = true)}
+        class="size-9 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center cursor-pointer"
+        title="Update available: v{updateInfo.latestVersion}"
+        aria-label={managed ? 'Update guide' : 'Update now'}
+      >
+        <span class="material-symbols-outlined text-[18px]" aria-hidden="true">upgrade</span>
+      </button>
+    {:else if updateInfo?.hasUpdate}
       <div
         class="flex flex-col gap-1.5 rounded-lg p-2 bg-green-500/10 dark:bg-amber-500/10 border border-green-500/30 dark:border-amber-500/30 text-green-700 dark:text-amber-400 mt-0.5 animate-in fade-in duration-200"
       >
         <span class="text-[11px] font-semibold text-green-700 dark:text-amber-400 flex items-center gap-1">
-          <span class="material-symbols-outlined text-[14px]">arrow_upward</span>
+          <span class="material-symbols-outlined text-[16px]!" aria-hidden="true">arrow_upward</span>
           <span class="truncate">New version available: v{updateInfo.latestVersion}</span>
         </span>
+        {#if managed}
+          <span class="text-[11px] text-text-muted">{installation.label}</span>
+        {/if}
         <div class="flex items-center gap-1.5">
           <button
             type="button"
             onclick={() => (showUpdateModal = true)}
-            class="px-2 py-0.5 rounded bg-green-600 hover:bg-green-700 dark:bg-amber-500 dark:hover:bg-amber-600 text-white text-[11px] font-semibold transition-colors cursor-pointer shrink-0"
+            class="h-7 px-2 rounded bg-green-700 hover:bg-green-800 dark:bg-amber-400 dark:hover:bg-amber-300 text-white dark:text-amber-950 text-[11px] font-semibold transition-colors cursor-pointer shrink-0"
           >
-            Update now
+            {managed ? 'Update guide' : 'Update now'}
           </button>
-          <button
-            type="button"
-            onclick={copyInstallCmd}
-            title="Copy install command"
-            class="flex-1 text-left hover:opacity-80 transition-opacity cursor-pointer min-w-0"
-          >
-            <code class="block text-[10px] text-green-700 dark:text-amber-300 font-mono truncate bg-surface/70 px-1 py-0.5 rounded">
-              {copied ? '✓ copied!' : INSTALL_CMD}
-            </code>
-          </button>
+          {#if installCommand}
+            <button
+              type="button"
+              onclick={copyInstallCmd}
+              title={installCommand}
+              aria-label={copied ? 'Copied' : 'Copy update command'}
+              class="flex-1 min-w-0 h-7 rounded bg-surface/70 px-1 text-[11px] font-medium text-green-700 dark:text-amber-300 hover:opacity-80 transition-opacity cursor-pointer"
+            >
+              {#if managed}
+                <span class="flex items-center justify-center gap-1 whitespace-nowrap">
+                  <span class="material-symbols-outlined text-[14px]!" aria-hidden="true">{copied ? 'check' : 'content_copy'}</span>
+                  {copied ? 'Copied' : 'Copy command'}
+                </span>
+              {:else}
+                <code class="block text-[10px] font-mono truncate">{copied ? '✓ copied!' : installCommand}</code>
+              {/if}
+            </button>
+          {/if}
         </div>
       </div>
     {/if}

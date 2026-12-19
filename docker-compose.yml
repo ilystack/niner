@@ -16,6 +16,7 @@ services:
     environment:
       - PORT=20130
       - DATA_DIR=/data
+      - NINER_INSTALL_METHOD=docker-compose-build
       - INITIAL_PASSWORD=${INITIAL_PASSWORD:?Set INITIAL_PASSWORD in .env}
       - ALLOW_PRIVATE_NETWORKING=${ALLOW_PRIVATE_NETWORKING:-false}
       # Token saver toggles (all default off except RTK):
