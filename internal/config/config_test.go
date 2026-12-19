@@ -263,15 +263,22 @@ func TestProvideViper(t *testing.T) {
 }
 
 func TestLoadConfig_HostAndBindAddr(t *testing.T) {
+	t.Setenv("DATA_DIR", t.TempDir())
+	t.Setenv("HOST", "")
+	t.Setenv("BIND_ADDR", "")
+	v := NewViperWithFile("")
+	if got := LoadConfigFromViper(v).Host; got != "127.0.0.1" {
+		t.Fatalf("default host = %q, want loopback", got)
+	}
+	t.Setenv("BIND_ADDR", "0.0.0.0")
 	t.Setenv("HOST", "127.0.0.1")
-	cfg := LoadConfig()
+	cfg := LoadConfigFromViper(v)
 	if cfg.Host != "127.0.0.1" {
 		t.Errorf("expected host 127.0.0.1 from HOST, got %s", cfg.Host)
 	}
 
 	t.Setenv("HOST", "")
-	t.Setenv("BIND_ADDR", "0.0.0.0")
-	cfg2 := LoadConfig()
+	cfg2 := LoadConfigFromViper(v)
 	if cfg2.Host != "0.0.0.0" {
 		t.Errorf("expected host 0.0.0.0 from BIND_ADDR, got %s", cfg2.Host)
 	}
@@ -411,6 +418,7 @@ HTTP_PROXY=http://127.0.0.1:8080
 HTTPS_PROXY=socks5h://192.168.22.206:1080
 ALL_PROXY=socks5://192.168.22.206:1080
 STRICT_SSL=true
+ALLOW_PRIVATE_NETWORKING=false
 FORCE_FALLBACK_ON_ALL_UNAVAILABLE=true
 `
 	if err := os.WriteFile(envFile, []byte(envContent), 0600); err != nil {
@@ -422,6 +430,7 @@ FORCE_FALLBACK_ON_ALL_UNAVAILABLE=true
 	t.Setenv("HTTPS_PROXY", "")
 	t.Setenv("ALL_PROXY", "")
 	t.Setenv("STRICT_SSL", "")
+	t.Setenv("ALLOW_PRIVATE_NETWORKING", "")
 	t.Setenv("FORCE_FALLBACK_ON_ALL_UNAVAILABLE", "")
 
 	v := NewViperWithFile(envFile)
@@ -440,6 +449,9 @@ FORCE_FALLBACK_ON_ALL_UNAVAILABLE=true
 	}
 	if got := os.Getenv("STRICT_SSL"); got != "true" {
 		t.Errorf("expected STRICT_SSL to be synced, got %q", got)
+	}
+	if got := os.Getenv("ALLOW_PRIVATE_NETWORKING"); got != "false" {
+		t.Errorf("expected ALLOW_PRIVATE_NETWORKING to be synced, got %q", got)
 	}
 	if got := os.Getenv("FORCE_FALLBACK_ON_ALL_UNAVAILABLE"); got != "true" {
 		t.Errorf("expected FORCE_FALLBACK_ON_ALL_UNAVAILABLE to be synced, got %q", got)

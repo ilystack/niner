@@ -50,9 +50,13 @@ services:
       DATABASE_URL: postgres://router:${POSTGRES_PASSWORD}@db:5432/router?sslmode=disable
       DB_MAX_CONNS: "50"
       DB_MAX_IDLE_CONNS: "10"
+      HOST: "0.0.0.0"
+      INITIAL_PASSWORD: ${INITIAL_PASSWORD:?Set INITIAL_PASSWORD in .env}
+      STRICT_SSL: "true"
+      ALLOW_PRIVATE_NETWORKING: ${ALLOW_PRIVATE_NETWORKING:-false}
       PORT: "20130"
     ports:
-      - "20130:20130"
+      - "127.0.0.1:20130:20130"
     networks: [backend]
     # Kalau butuh data SQLite lama untuk migrasi pertama:
     # volumes:

@@ -83,6 +83,7 @@ func syncEnvFromViper(v *viper.Viper) {
 		"ALL_PROXY", "all_proxy",
 		"NO_PROXY", "no_proxy",
 		"STRICT_SSL",
+		"ALLOW_PRIVATE_NETWORKING",
 		"FORCE_FALLBACK_ON_ALL_UNAVAILABLE",
 		"MAX_JSON_BODY_SIZE_MB",
 		"FETCH_CONNECT_TIMEOUT_MS",
@@ -196,6 +197,9 @@ func LoadConfigFromViper(v *viper.Viper) *Config {
 	host := strings.TrimSpace(v.GetString("HOST"))
 	if host == "" {
 		host = strings.TrimSpace(v.GetString("BIND_ADDR"))
+	}
+	if host == "" {
+		host = "127.0.0.1"
 	}
 
 	port := v.GetInt("PORT")

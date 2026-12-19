@@ -92,13 +92,11 @@ var (
 	insecureClients   = make(map[string]*http.Client)
 )
 
-// strictTLSRequested reports whether the operator opted out of the insecure
-// TLS fallback with STRICT_SSL=true or =1, matching upstream's opt-out. Read
-// per request rather than cached at init: upstream reads process.env on every
-// call, and a test that flips the flag must not need a new process.
+// Only an explicit opt-out permits a retry without certificate verification.
+// Missing, empty and mistyped values all keep verification enabled.
 func strictTLSRequested() bool {
 	v := strings.TrimSpace(os.Getenv("STRICT_SSL"))
-	return v == "true" || v == "1"
+	return v != "0" && !strings.EqualFold(v, "false")
 }
 
 // InsecureClientFor returns the cached client that reaches proxyURL with
@@ -265,7 +263,8 @@ func send(client *http.Client, req *http.Request) (*http.Response, error) {
 	// Drop the rest of the idle set before redialing, so the retry dials a
 	// socket instead of racing another dead one out of the same pool.
 	client.CloseIdleConnections()
-	log.Warn("proxy", "keep-alive connection closed before the response, retrying on a fresh socket", "url", req.URL.String(), "error", err)
+	// URL query strings and transport errors may contain provider credentials.
+	log.Warn("proxy", "keep-alive connection closed before the response, retrying on a fresh socket")
 
 	retryReq := req.Clone(req.Context())
 	retryReq.Body = body
@@ -417,9 +416,8 @@ func ForbidsDirectReplay(client *http.Client) bool {
 // not take the provider down with it — unless the proxy is one the operator
 // assigned, or ctx carries WithStrictProxy. Both turn that replay into an error
 // instead of publishing the operator's egress IP (decolua/niner#4333). A
-// certificate verification failure gets its own single replay with verification
-// disabled, for the corporate proxies and antivirus middleboxes that re-sign
-// TLS, unless STRICT_SSL forbids it.
+// certificate verification failure is final unless the operator explicitly
+// enables the legacy insecure retry with STRICT_SSL=false or 0.
 func DoRequest(ctx context.Context, client *http.Client, method, url string, headers map[string]string, body []byte) (*http.Response, error) {
 	return doPreparedRequest(ctx, client, method, url, headers, canonicalChatBody(body))
 }
@@ -464,7 +462,7 @@ func doRequestOnce(ctx context.Context, client *http.Client, method, url string,
 		if strictTLSRequested() {
 			break
 		}
-		log.Warn("proxy", "TLS verification failed, retrying without certificate verification", "url", url, "error", err)
+		log.Warn("proxy", "TLS verification failed, retrying without certificate verification")
 		if resp, err = replayInsecureTLS(ctx, proxyURLFor(client), method, url, headers, body); err != nil {
 			return nil, fmt.Errorf("upstream request after insecure TLS retry: %w", err)
 		}
@@ -481,7 +479,7 @@ func doRequestOnce(ctx context.Context, client *http.Client, method, url string,
 		if strictOnly(req.Context()) || forbidsDirectReplay(client) || proxiesViaAssignment(client) {
 			return nil, fmt.Errorf("assigned proxy failed, refusing to route direct (%w): %w", err, ErrStrictProxyRequired)
 		}
-		log.Warn("proxy", "request through the proxy failed, retrying direct", "url", url, "error", err)
+		log.Warn("proxy", "request through the proxy failed, retrying direct")
 		if resp, err = replayDirect(ctx, method, url, headers, body); err != nil {
 			return nil, fmt.Errorf("upstream request direct after proxy failure: %w", err)
 		}

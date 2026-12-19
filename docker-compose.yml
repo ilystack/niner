@@ -10,12 +10,14 @@ services:
         GO_VERSION: ${GO_VERSION:?GO_VERSION is not set - run via make docker, or export GO_VERSION from scripts/go-version.sh}
     container_name: niner
     ports:
-      - "20130:20130"
+      - "127.0.0.1:20130:20130"
     volumes:
       - niner-data:/data
     environment:
       - PORT=20130
       - DATA_DIR=/data
+      - INITIAL_PASSWORD=${INITIAL_PASSWORD:?Set INITIAL_PASSWORD in .env}
+      - ALLOW_PRIVATE_NETWORKING=${ALLOW_PRIVATE_NETWORKING:-false}
       # Token saver toggles (all default off except RTK):
       # - RTK_ENABLED=true
       # - CAVEMAN_ENABLED=false

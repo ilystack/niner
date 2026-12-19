@@ -133,18 +133,7 @@ Press Ctrl+C to leave the logs. Use `docker stop niner` and `docker start niner`
 
 #### Docker Compose
 
-For Compose, clone the repository and create the same `.env` file above. Compose builds the image for you. The [root Compose file](./docker-compose.yml) requires `GO_VERSION`, publishes port 20130 on all interfaces, and does not pass `INITIAL_PASSWORD` into the container by default.
-
-With a Docker Compose version that supports `!override`, save this as `docker-compose.override.yml` alongside it to restrict access to localhost and forward the password.
-
-```yaml
-services:
-  niner:
-    ports: !override
-      - "127.0.0.1:20130:20130"
-    environment:
-      INITIAL_PASSWORD: ${INITIAL_PASSWORD:?Set INITIAL_PASSWORD in .env}
-```
+For Compose, clone the repository and create the same `.env` file above. The [root Compose file](./docker-compose.yml) builds the image, requires `GO_VERSION` and `INITIAL_PASSWORD`, and publishes the gateway on localhost. Set a unique password even when upgrading an existing volume. A stored dashboard password takes precedence.
 
 ```sh
 docker compose up -d --build
@@ -196,6 +185,10 @@ For native desktop and server installs, stop the foreground process with Ctrl+C 
 If the dashboard won't open, check [the health endpoint](http://127.0.0.1:20130/health) first. A healthy gateway can still have an expired provider login or an exhausted quota. Check **Quota Tracker** and **Usage & Analytics** when a model request fails.
 
 ### Configuration and storage
+
+Native builds listen on `127.0.0.1` by default. For remote access, use the SSH tunnel in the Linux instructions. Existing LAN deployments need an explicit `HOST` or `BIND_ADDR`. Docker listens on the container interface, so keep the host port mapped to loopback and use a trusted container network.
+
+The gateway's standard proxy now rejects untrusted TLS certificates by default. Install the appropriate trusted CA for corporate proxies. Docker also restricts private upstream connections by default. For the same restriction on native installs, set `ALLOW_PRIVATE_NETWORKING=false`. Check any local model connections after upgrading.
 
 The default port is `20130`. Set `PORT` to change it and update the client URL accordingly. SQLite stores the database at `DATA_DIR/db/data.sqlite`.
 

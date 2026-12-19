@@ -43,5 +43,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 FROM alpine:3.21
 RUN apk add --no-cache ca-certificates tzdata
 COPY --from=builder /app/niner /usr/local/bin/niner
+# Docker forwards to the container interface. Restrict the host port at publish time.
+ENV HOST=0.0.0.0 STRICT_SSL=true ALLOW_PRIVATE_NETWORKING=false
 EXPOSE 20130
 ENTRYPOINT ["niner"]

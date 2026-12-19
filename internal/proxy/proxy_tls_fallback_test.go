@@ -12,11 +12,9 @@ import (
 	"testing"
 )
 
-// TestDoRequestRetriesWithInsecureTLS is the upstream b58bd804 fallback: a
-// corporate middlebox that re-signs TLS presents a certificate no public root
-// vouches for. The request must still get through, exactly once more.
+// The legacy retry requires an explicit opt-out.
 func TestDoRequestRetriesWithInsecureTLS(t *testing.T) {
-	t.Setenv("STRICT_SSL", "")
+	t.Setenv("STRICT_SSL", "false")
 	t.Setenv("ALLOW_PRIVATE_NETWORKING", "true")
 
 	var hits atomic.Int64
@@ -36,11 +34,10 @@ func TestDoRequestRetriesWithInsecureTLS(t *testing.T) {
 	}
 }
 
-// TestDoRequestStrictSSLRefusesInsecureRetry pins the operator's escape hatch:
-// with STRICT_SSL set the retry must not happen, and the certificate error has
-// to surface rather than being swallowed by a different failure.
+// An empty setting must preserve the certificate error and send no payload.
 func TestDoRequestStrictSSLRefusesInsecureRetry(t *testing.T) {
-	t.Setenv("STRICT_SSL", "true")
+	t.Setenv("STRICT_SSL", "")
+	t.Setenv("ALLOW_PRIVATE_NETWORKING", "true")
 
 	var hits atomic.Int64
 	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -188,7 +185,10 @@ func TestInsecureClientKeepsCurveFallbacks(t *testing.T) {
 // new process.
 func TestStrictTLSRequestedFollowsEnv(t *testing.T) {
 	cases := map[string]bool{
-		"":      false,
+		"":      true,
+		"typo":  true,
+		"   ":   true,
+		"FALSE": false,
 		"0":     false,
 		"false": false,
 		"true":  true,
