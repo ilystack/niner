@@ -14,12 +14,14 @@ func TestHandleGetUsageProviders_ExcludesHidden(t *testing.T) {
 	defer cleanup()
 	h := NewDashboardHandler(repo)
 
-	// Seed connections: two visible, one canonical hidden (mimo-free), one alias hidden (mmf)
+	// Include hidden providers and legacy connections left by older gateways.
 	for _, s := range []struct{ id, provider, authType string }{
 		{"c-openai", "openai", "apikey"},
 		{"c-claude", "claude", "oauth"},
-		{"c-mimo", "mimo-free", "apikey"},
-		{"c-mmf", "mmf", "apikey"},
+		{"c-bluesminds", "bluesminds", "apikey"},
+		{"c-coqui", "coqui", "apikey"},
+		{"c-retired", "opencode-acp", "none"},
+		{"c-retired-alias", "mmf", "none"},
 	} {
 		if err := repo.CreateProviderConnection(context.Background(), s.id, s.provider, s.authType, s.id, "sk-"+s.provider); err != nil {
 			t.Fatalf("seed %s: %v", s.provider, err)
@@ -46,7 +48,7 @@ func TestHandleGetUsageProviders_ExcludesHidden(t *testing.T) {
 	}
 
 	for _, p := range resp.Providers {
-		if p.ID == "mimo-free" || p.ID == "mmf" {
+		if p.ID == "bluesminds" || p.ID == "coqui" {
 			t.Errorf("hidden provider %s should be excluded from /api/usage/providers", p.ID)
 		}
 	}

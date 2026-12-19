@@ -90,8 +90,10 @@ func (h *ChatHandler) buildModelsListForMode(
 	var data []ModelInfoObject
 	seen := make(map[string]bool)
 	disabled := h.disabledModelIndex()
+	settings := h.settingsForRequest(ctx)
 	isDisabled := func(provider, modelID string) bool {
-		return modelDisabled(disabled, provider, modelID)
+		return providers.ExcludedFromSelection(provider, settings != nil && settings.DevinCLIDisabled) ||
+			modelDisabled(disabled, provider, modelID)
 	}
 	filterConnected := mode == modeListConnected && usable != nil
 
@@ -137,7 +139,7 @@ func (h *ChatHandler) buildModelsListForMode(
 				data = appendStaticModel(data, seen, alias, mID)
 			}
 		}
-		data = h.appendLooseCustomModels(data, seen, disabled, filterConnected, usable)
+		data = h.appendLooseCustomModels(data, seen, isDisabled, filterConnected, usable)
 		return finalizeModels(data)
 	}
 
@@ -256,11 +258,7 @@ func appendNoAuthCatalogModels(
 		if !providers.IsNoAuthProvider(alias) {
 			continue
 		}
-		// Hidden providers serve traffic without being offered. Checked on the
-		// canonical id so every spelling of the same provider (mimo-free and its
-		// mmf alias) leaves the catalog together — this loop publishes each
-		// alias that resolves to itself, so an alias-only check would let one
-		// spelling through while blocking the other.
+		// Check the canonical ID so every alias follows the same visibility rule.
 		canonical := providers.ResolveAlias(alias)
 		if canonical == "" {
 			canonical = alias

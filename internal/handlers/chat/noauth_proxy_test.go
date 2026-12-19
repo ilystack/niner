@@ -24,7 +24,7 @@ func TestGetBestConnection_NoAuth_WithProxyStrategy(t *testing.T) {
 	repo := db.NewRepo(database)
 
 	pool, err := repo.InsertProxyPool(db.ProxyPoolData{
-		Name:     "mimo-pool-1",
+		Name:     "oc-pool-1",
 		ProxyURL: "http://proxy1.example.com:8080",
 		Type:     "http",
 	})
@@ -40,7 +40,7 @@ func TestGetBestConnection_NoAuth_WithProxyStrategy(t *testing.T) {
 	// Save settings with providerStrategies
 	settingsJSON := `{
 		"providerStrategies": {
-			"mimo-free": {
+			"opencode": {
 				"proxyPoolId": "` + poolID + `",
 				"rotateStrategy": "none"
 			}
@@ -52,7 +52,7 @@ func TestGetBestConnection_NoAuth_WithProxyStrategy(t *testing.T) {
 
 	h := NewChatHandler(repo)
 
-	conn, connData, err := h.GetBestConnection("mimo-free", "", nil, "")
+	conn, connData, err := h.GetBestConnection("opencode", "", nil, "")
 	if err != nil {
 		t.Fatalf("GetBestConnection failed: %v", err)
 	}

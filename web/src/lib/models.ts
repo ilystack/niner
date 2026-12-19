@@ -31,7 +31,6 @@ export const PROVIDER_ID_TO_ALIAS: Record<string, string> = {
   "anthropic": "anthropic",
   "antigravity": "ag",
   "agy-acp": "agcpy",
-  "opencode-acp": "ocacp",
   "api-airforce": "af",
   "assemblyai": "aai",
   "aws-polly": "aws-polly",
@@ -94,13 +93,11 @@ export const PROVIDER_ID_TO_ALIAS: Record<string, string> = {
   "kimi": "kimi",
   "kiro": "kr",
   "llm7": "llm7",
-  "mimo-free": "mmf",
   "minimax": "minimax",
   "minimax-cn": "minimax-cn",
   "minimax-code": "mmc",
   "minimax-code-global": "mmg",
   "mistral": "mistral",
-  "mmf": "mmf",
   "muse": "muse",
   "nan": "nan",
   "tinyfish": "tinyfish",
@@ -198,23 +195,6 @@ const FREEBUFF_MODELS: ProviderModel[] = [
 
 export const BUILTIN_MODELS_BY_PROVIDER: Record<string, ProviderModel[]> = {
   "fb": FREEBUFF_MODELS,
-  // opencode-acp: the free roster the OpenCode CLI serves over ACP, kept in
-  // sync with internal/providers/registry_models.go. A signed-in account
-  // serves more; the CLI publishes its own catalogue per session.
-  "opencode-acp": [
-    { "id": "big-pickle", "name": "Big Pickle" },
-    { "id": "deepseek-v4.1-flash-free", "name": "DeepSeek V4.1 Flash Free" },
-    { "id": "flint-v1.1-free", "name": "Flint 1.1 Free" },
-    { "id": "hy4-flash-free", "name": "Hy4 Flash Free" },
-    { "id": "iceman-free", "name": "Iceman Free" },
-    { "id": "mimo-v2.6-flash-free", "name": "MiMo-V2.6-Flash Free" },
-    { "id": "muse-ember-1.1-free", "name": "Muse Ember 1.1 Free" },
-    { "id": "nemotron-3.5-lightning-free", "name": "Nemotron 3.5 Lightning Free" },
-    { "id": "nemotron-3.5-super-vl-free", "name": "Nemotron 3.5 Super VL Free" },
-    { "id": "seaglass-alpha-free", "name": "Seaglass Alpha Free" },
-    { "id": "subq-savant-1.4-free", "name": "SubQ Savant 1.4 Free" },
-    { "id": "tidepool-alpha-free", "name": "Tidepool Alpha Free" },
-  ],
   // agy-acp: full Antigravity roster served by the local agy CLI, kept in
   // sync with internal/providers/registry_models.go. Models an account cannot
   // select still list here and fail clearly at session/new.
@@ -4079,12 +4059,6 @@ export const BUILTIN_MODELS_BY_PROVIDER: Record<string, ProviderModel[]> = {
       "rateMultiplier": 0.6,
       "upstreamModelId": "gpt-5.6-luna",
       "description": "Experimental preview of OpenAI GPT 5.6 Luna with 272k context window"
-    }
-  ],
-  "mmf": [
-    {
-      "id": "mimo-auto",
-      "name": "MiMo Auto"
     }
   ],
   "muse": [

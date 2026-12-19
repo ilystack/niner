@@ -25,6 +25,7 @@ type comboAvailability struct {
 	providerActive map[string]bool
 	nodeIDToPrefix map[string]string
 	prefixToNodeID map[string]string
+	devinDisabled  bool
 }
 
 func (h *ChatHandler) loadComboAvailability(ctx context.Context) *comboAvailability {
@@ -33,6 +34,9 @@ func (h *ChatHandler) loadComboAvailability(ctx context.Context) *comboAvailabil
 	}
 	if h.Repo == nil {
 		return avail
+	}
+	if settings := h.settingsForRequest(ctx); settings != nil {
+		avail.devinDisabled = settings.DevinCLIDisabled
 	}
 	if status, err := h.Repo.ProviderActiveStatus(ctx); err == nil {
 		avail.providerActive = status
@@ -80,6 +84,9 @@ func (a *comboAvailability) isEntryAvailable(entry string) bool {
 		}
 	} else {
 		canon := resolveProviderAlias(prefix)
+		if providers.ExcludedFromSelection(prefix, a.devinDisabled) {
+			return false
+		}
 		providerKey = canon
 		if canon != "" && canon != prefix {
 			disabledKeys = append(disabledKeys, canon)

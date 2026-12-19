@@ -23,10 +23,7 @@ func TestCatalogModelPrefixMatchesPublishedAlias(t *testing.T) {
 					meta.ID, want, meta.ModelPrefix)
 			}
 			// Two visible providers publishing the same prefix would make a
-			// copied model id ambiguous. Upstream has one such pair
-			// ("mimo-free" and "mmf" both carry the alias "mmf"), and both
-			// entries are hidden there too, so the collision never reaches a
-			// page. Only the visible ones have to be unique.
+			// copied model id ambiguous.
 			if meta.Hidden {
 				continue
 			}
@@ -45,26 +42,13 @@ func TestCatalogModelPrefixMatchesPublishedAlias(t *testing.T) {
 // A published prefix must resolve back to its own provider, or a copied
 // model id routes to a different provider entirely — the cross-provider
 // aliasing memory safety forbids.
-//
-// `mmf` is the one deliberate exception: upstream publishes it as a second
-// name for `mimo-free`, and the dashboard drops it from the catalog for that
-// reason (web/src/lib/providers.ts drops an entry whose alias is another
-// entry's alias), so it never reaches a provider page.
 func TestCatalogAliasResolvesBackToItsOwnProvider(t *testing.T) {
-	allowed := map[string]string{
-		// upstream publishes mmf as an alias of mimo-free; the dashboard
-		// drops it from the catalog, so no page ever copies it.
-		"mmf": "mimo-free",
-	}
 	for id, meta := range ProviderRegistry {
 		alias := meta.Alias
 		if alias == "" || alias == id {
 			continue
 		}
-		want, ok := allowed[id]
-		if !ok {
-			want = id
-		}
+		want := id
 		if got := ResolveAlias(alias); got != want {
 			t.Errorf("catalog alias %q of provider %q resolves to %q, want %q; "+
 				"a copied model id would route to the wrong provider", alias, id, got, want)

@@ -18,7 +18,7 @@ import (
 func (h *ChatHandler) appendLooseCustomModels(
 	data []ModelInfoObject,
 	seen map[string]bool,
-	disabled map[string]map[string]bool,
+	isDisabled func(string, string) bool,
 	filterConnected bool,
 	usable map[string]bool,
 ) []ModelInfoObject {
@@ -40,10 +40,7 @@ func (h *ChatHandler) appendLooseCustomModels(
 		if filterConnected && !isUsableProvider(providerID, usable) {
 			continue
 		}
-		// Custom rows are keyed by provider, so this loop is the second way a
-		// hidden provider can reach the listing: the static dump above skips it,
-		// but an operator-pinned custom model on mimo-free would still publish
-		// `mimo-free/<id>` under ?all=1 and on a fresh install.
+		// Custom models follow the same visibility rule as built-in models.
 		if hiddenProvider(providerID) {
 			continue
 		}
@@ -55,7 +52,7 @@ func (h *ChatHandler) appendLooseCustomModels(
 			if !isLLMCustomModel(cm.Type) {
 				continue
 			}
-			if disabled[providerID][cm.ID] || disabled[prefix][cm.ID] {
+			if isDisabled(providerID, cm.ID) || isDisabled(prefix, cm.ID) {
 				continue
 			}
 			h.registerCustomModelCaps(prefix, providerID, cm)

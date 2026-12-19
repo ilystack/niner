@@ -128,8 +128,8 @@ describe('providers & media separation', () => {
 
   it('carries upstream display links (website/notice) for all registry providers', () => {
     // No upstream registry counterpart (Go-only entries), or no display link
-    // upstream by design (mimo-free, mmf, opencode).
-    const exempt = new Set(['freebuff', 'kimi-coding', 'mimo-free', 'mmf', 'opencode'])
+    // upstream by design (opencode).
+    const exempt = new Set(['freebuff', 'kimi-coding', 'opencode'])
     for (const p of PROVIDER_CATALOG) {
       if (exempt.has(p.id)) continue
       assert.ok(
@@ -164,11 +164,11 @@ describe('providers & media separation', () => {
     assert.strictEqual(PROVIDER_CATALOG.find((p) => p.id === 'gemini-cli')?.category, 'free')
   })
 
-  it('includes hidden mmf provider (upstream parity)', () => {
-    const p = PROVIDER_CATALOG.find((e) => e.id === 'mmf')
-    assert.ok(p)
-    assert.strictEqual(p.category, 'apikey')
-    assert.strictEqual(p.hidden, true)
+  it('removes retired providers and their bundled models', () => {
+    for (const id of ['mmf', 'mimo-free', 'ocacp', 'opencode-acp']) {
+      assert.ok(!PROVIDER_CATALOG.some((p) => p.id === id || p.alias === id))
+      assert.equal(getModelsByProviderId(id).length, 0)
+    }
   })
   it('wires the five v0.5.91 aggregators (tokenharbor, dahl, atria, agnes, bai)', () => {
     const expected: Record<string, { category: string; models: number; fetcher: boolean }> = {

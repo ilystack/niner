@@ -1,6 +1,7 @@
 import { parseCustomModelsResponse, parseDisabledModelsMap, type CustomModelEntry } from '../../../lib/customModels'
 
 export interface PickerExtrasSource {
+  getSettings: () => Promise<{ devinCliDisabled?: boolean } | null>
   getModelAliases: () => Promise<{ aliases?: Record<string, string> } | null>
   getCustomModels: () => Promise<unknown>
   getDisabledModels: () => Promise<unknown>
@@ -8,6 +9,7 @@ export interface PickerExtrasSource {
 }
 
 export interface ResolvedPickerExtras {
+  devinCliDisabled: boolean
   modelAliases: Record<string, string>
   customModels: CustomModelEntry[]
   disabledModels: Record<string, string[]>
@@ -16,6 +18,7 @@ export interface ResolvedPickerExtras {
 }
 
 export const EMPTY_PICKER_EXTRAS: ResolvedPickerExtras = {
+  devinCliDisabled: true,
   modelAliases: {},
   customModels: [],
   disabledModels: {},
@@ -23,7 +26,7 @@ export const EMPTY_PICKER_EXTRAS: ResolvedPickerExtras = {
 }
 
 /**
- * Fetch the three model-metadata endpoints in one batch and hand back one
+ * Fetch picker settings and model metadata in one batch and hand back one
  * object, so the picker can publish it in a single state write.
  *
  * The modal used to chain three independent `.then()` callbacks, each writing
@@ -35,7 +38,8 @@ export const EMPTY_PICKER_EXTRAS: ResolvedPickerExtras = {
  * two that succeeded.
  */
 export async function loadPickerExtras(source: PickerExtrasSource): Promise<ResolvedPickerExtras> {
-  const [aliasRes, customRes, disabledRes, deprecationRes] = await Promise.all([
+  const [settings, aliasRes, customRes, disabledRes, deprecationRes] = await Promise.all([
+    source.getSettings().catch(() => null),
     source.getModelAliases().catch(() => null),
     source.getCustomModels().catch(() => null),
     source.getDisabledModels().catch(() => null),
@@ -43,6 +47,7 @@ export async function loadPickerExtras(source: PickerExtrasSource): Promise<Reso
   ])
 
   return {
+    devinCliDisabled: !settings || settings.devinCliDisabled === true,
     modelAliases: aliasRes?.aliases || {},
     customModels: parseCustomModelsResponse(customRes),
     disabledModels: parseDisabledModelsMap(disabledRes),

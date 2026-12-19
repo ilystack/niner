@@ -170,7 +170,7 @@ func mentionsGate(lower string) bool {
 // normal path.
 func isOpencodeFreeTierRefusal(provider string, ue *upstreamError) bool {
 	switch provider {
-	case "opencode", "opencode-zen", "opencode-go", "opencode-acp":
+	case "opencode", "opencode-zen", "opencode-go":
 	default:
 		return false
 	}

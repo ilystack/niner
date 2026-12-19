@@ -6,10 +6,6 @@ import (
 	"niner/proxy/internal/acp"
 )
 
-// The prompt folding, the update parsing and the content types are shared
-// with the other CLI-backed ACP provider (internal/acp/opencode); the aliases
-// in transport.go expose them under the agy names.
-
 // gatewayPreamble is prepended to every folded prompt. agy 1.5.x sometimes
 // answers a turn with a single "checking model/config in background" status
 // line and then emits no further chunks, leaving the client waiting forever

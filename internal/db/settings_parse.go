@@ -345,6 +345,7 @@ func applyCacheSettings(s *SettingsData, raw map[string]any) {
 	if v := handlerutil.GetString(raw, "claudeCacheTtl"); v == "5m" || v == "1h" {
 		s.ClaudeCacheTTL = v
 	}
+	s.DevinCLIDisabled, _ = raw["devinCliDisabled"].(bool)
 	if v, ok := raw["autoUpdate"].(bool); ok {
 		s.AutoUpdate = v
 	}

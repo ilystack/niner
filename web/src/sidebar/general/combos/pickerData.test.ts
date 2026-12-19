@@ -15,7 +15,7 @@ import {
 } from './pickerData'
 
 const registryItems = parseProviderRegistry(
-  readFileSync(resolve(import.meta.dirname, '../../../../internal/providers/provider_registry.go'), 'utf8'),
+  readFileSync(resolve(import.meta.dirname, '../../../../../internal/providers/provider_registry.go'), 'utf8'),
 )
 
 function conn(id: string, provider: string, isActive: number): ProviderConnection {
@@ -36,6 +36,18 @@ function conn(id: string, provider: string, isActive: number): ProviderConnectio
 describe('pickerData', () => {
   beforeEach(() => {
     __setProviderCatalogForTest(registryItems)
+  })
+  it('excludes hidden and disabled providers including their custom models', () => {
+    __setProviderCatalogForTest([
+      { id: 'devin-cli', category: 'free', noAuth: true, name: 'Devin CLI' },
+      { id: 'hidden', category: 'free', noAuth: true, hidden: true, name: 'Hidden' },
+    ])
+    const customModels = ['devin-cli', 'hidden'].map(providerAlias => ({ providerAlias, id: 'custom' }))
+    const groups = resolveModelPickerGroups([], [], { customModels })
+    assert.deepEqual(groups.map(g => g.id), ['devin-cli'])
+    assert.deepEqual(resolveModelPickerGroups([conn('id', 'devin-cli', 1)], [], {
+      customModels, devinCliDisabled: true,
+    }), [])
   })
   it('includes connected providers and no-auth providers regardless of isActive', () => {
     const connections: ProviderConnection[] = [

@@ -322,14 +322,6 @@ var KnownProviders = map[string]ProviderConfig{
 		ThinkingFormat: "openai",
 		SystemoneURL:   "https://api.cloudflare.com/client/v4/accounts/{accountId}/ai/run/{model}",
 	},
-	"mimo-free": {
-		BaseURL:       "https://api.xiaomimimimo.com/api/free-ai/openai/chat",
-		AuthHeader:    "Authorization",
-		AuthScheme:    "bearer",
-		DefaultAPIKey: "mimo-dynamic",
-		NoAuth:        true,
-		Hidden:        true,
-	},
 	"blackbox": {
 		BaseURL:        "https://api.blackbox.ai/v1/chat/completions",
 		AuthHeader:     "Authorization",
@@ -1189,16 +1181,6 @@ var KnownProviders = map[string]ProviderConfig{
 		BaseURL:    "agy-acp://acp/stdio",
 		AuthHeader: "Authorization",
 		AuthScheme: "bearer",
-	},
-	// opencode-acp: no HTTP endpoint — the executor spawns the official
-	// OpenCode CLI and speaks ACP over stdio. Kept separate from opencode,
-	// opencode-go and opencode-zen (HTTP).
-	"opencode-acp": {
-		BaseURL:    "opencode-acp://acp/stdio",
-		AuthHeader: "Authorization",
-		AuthScheme: "bearer",
-		// The CLI carries its own session; the gateway needs no key.
-		NoAuth: true,
 	},
 	"kilo-gateway": {
 		BaseURL:    "https://api.kilo.ai/api/gateway/chat/completions",

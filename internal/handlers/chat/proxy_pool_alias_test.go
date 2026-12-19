@@ -17,7 +17,6 @@ func TestResolveProviderProxyPoolID_ReadsEveryProviderKey(t *testing.T) {
 		storedAs string
 		askedFor string
 	}{
-		{"no-auth provider stored under its alias", "mmf", "mimo-free"},
 		{"cline stored under its alias", "cl", "clinepass"},
 		{"opencode-go stored under ocg", "ocg", "opencode-go"},
 		{"opencode stored under oc", "oc", "opencode"},

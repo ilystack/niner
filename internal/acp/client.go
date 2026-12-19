@@ -1,5 +1,5 @@
 // Package acp implements the Agent Client Protocol (ACP) transport shared by
-// the CLI-backed providers (agy-acp, opencode-acp).
+// the agy CLI.
 //
 // ACP is newline-delimited JSON-RPC 2.0 over a child process's stdin/stdout.
 // This package owns the protocol mechanics — the JSON-RPC client, the

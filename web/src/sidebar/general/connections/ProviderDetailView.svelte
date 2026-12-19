@@ -159,6 +159,23 @@
 
   // Settings & Strategies
   let settings = $state<Settings | null>(null)
+  let savingDevin = $state(false)
+  let devinError = $state('')
+
+  async function toggleDevin() {
+    if (!settings || savingDevin) return
+    const devinCliDisabled = !settings.devinCliDisabled
+    savingDevin = true
+    devinError = ''
+    try {
+      await api.updateSettings({ devinCliDisabled })
+      if (settings) settings.devinCliDisabled = devinCliDisabled
+    } catch {
+      devinError = 'Could not save the Devin CLI setting. Try again.'
+    } finally {
+      savingDevin = false
+    }
+  }
 
   // Proxy Pools
   let proxyPools = $state<ProxyPool[]>([])
@@ -309,7 +326,7 @@
     const pid = providerId
     try {
       const [settingsData, poolsData] = await Promise.all([
-        api.getSettings().catch((): Settings => ({})),
+        api.getSettings().catch(() => null),
         api.getProxyPools().catch(() => []),
       ])
       if (pid !== providerId) return
@@ -492,11 +509,32 @@
   {providerWebsiteLabel}
   connectionCount={providerConnections.length}
   {isProviderActive}
-  {isProviderAllDisabled}
+  isProviderAllDisabled={providerId === 'devin-cli' ? !!settings?.devinCliDisabled : isProviderAllDisabled}
   apiType={selectedNode?.apiType}
   onBack={onBack}
   onToggleProvider={handleToggleProvider}
 />
+
+  {#if providerId === 'devin-cli'}
+    <div class="flex flex-wrap items-center gap-3 rounded-xl border border-border-subtle bg-surface p-4">
+      <div class="min-w-0 flex-1 basis-56 text-sm text-text-muted">
+        {#if settings?.devinCliDisabled}
+          Devin CLI is hidden from model selection and skipped in existing combos.
+        {:else}
+          Sign in with <code>devin auth login</code> before using Devin CLI. Disable it to exclude it from combos.
+        {/if}
+        {#if devinError}<p role="alert" class="mt-1 text-red-500">{devinError}</p>{/if}
+      </div>
+      <button
+        type="button"
+        disabled={!settings || savingDevin}
+        onclick={toggleDevin}
+        class="cursor-pointer rounded-lg border border-border-subtle px-3 py-2 text-sm font-medium hover:bg-surface-2 disabled:opacity-50"
+      >
+        {savingDevin ? 'Saving…' : settings?.devinCliDisabled ? 'Enable Devin CLI' : 'Disable Devin CLI'}
+      </button>
+    </div>
+  {/if}
 
   <!-- Claude prompt-cache window: a billing knob that belongs on the provider page. -->
   {#if providerId === 'claude'}

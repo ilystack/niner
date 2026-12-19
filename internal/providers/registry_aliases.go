@@ -9,7 +9,6 @@ package providers
 // stays the alias -> canonical id table used when resolving incoming model ids.
 var RegistryAliases = map[string]string{
 	"agy-acp":           "agcpy",
-	"opencode-acp":      "ocacp",
 	"antigravity":       "ag",
 	"api-airforce":      "af",
 	"assemblyai":        "aai",
@@ -59,7 +58,6 @@ var RegistryAliases = map[string]string{
 	"kilo-gateway":      "kgw",
 	"kilocode":          "kc",
 	"kiro":              "kr",
-	"mimo-free":         "mmf",
 	// MiniMax Code sites. "mm" belongs to the API-key `minimax` provider, so
 	// the credits lane is published under "mmc"; the global site keeps
 	// upstream's own "mmg".

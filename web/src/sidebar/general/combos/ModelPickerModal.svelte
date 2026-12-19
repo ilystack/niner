@@ -80,18 +80,26 @@
   let searchQuery = $state('')
   let parsedQuery = $derived(parseSearchQuery(searchQuery))
   let fetchedExtras = $state<ResolvedPickerExtras>(cachedPickerExtras ?? EMPTY_PICKER_EXTRAS)
+  let settingsReady = $state(false)
 
   $effect(() => {
     if (isOpen) {
       searchQuery = ''
+      let cancelled = false
       // Upstream parity (ComboFormModal fetchModalData): aliases drive
       // passthrough + custom-node rows; customs/disabled complete the merge.
       // One batch, one write: three chained fetches each published their own
       // $state and rebuilt the whole pill list on every settle (#61).
       void loadPickerExtras(api).then((extras) => {
+        if (cancelled) return
         cachedPickerExtras = extras
         fetchedExtras = extras
+        settingsReady = true
       })
+      return () => {
+        cancelled = true
+        settingsReady = false
+      }
     }
   })
 
@@ -118,6 +126,7 @@
 
   let groups = $derived(
     resolveModelPickerGroups(connections, providerNodes, {
+      devinCliDisabled: !settingsReady || fetchedExtras.devinCliDisabled,
       modelAliases: modelAliases ?? fetchedExtras.modelAliases,
       customModels: customModels ?? fetchedExtras.customModels,
       disabledModels: disabledModels ?? fetchedExtras.disabledModels,

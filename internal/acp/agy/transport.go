@@ -8,10 +8,7 @@ import (
 	"niner/proxy/internal/acp"
 )
 
-// The ACP transport is shared with the other CLI-backed ACP provider
-// (internal/acp/opencode). This file is the agy-side view of it: the names
-// the agy package and its executor use, so the provider-specific code keeps
-// reading the way it did.
+// Expose the ACP transport types used by the agy executor.
 
 type (
 	// Client is the ACP JSON-RPC client.

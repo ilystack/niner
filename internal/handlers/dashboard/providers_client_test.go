@@ -212,9 +212,7 @@ func TestHiddenProvidersStayOutOfTheQuotaList(t *testing.T) {
 	for _, s := range []struct{ id, provider, authType string }{
 		{"c-claude", "claude", "oauth"},
 		{"c-deepseek", "deepseek", "apikey"},
-		// mmf/mimo-free is the registry's one hidden chat provider; the other
-		// four hidden entries are TTS-only.
-		{"c-mmf", "mmf", "apikey"},
+		{"c-bluesminds", "bluesminds", "apikey"},
 	} {
 		if err := repo.CreateProviderConnection(context.Background(), s.id, s.provider, s.authType, s.id, "sk-"+s.provider); err != nil {
 			t.Fatalf("seed %s: %v", s.provider, err)
@@ -229,8 +227,8 @@ func TestHiddenProvidersStayOutOfTheQuotaList(t *testing.T) {
 		opts = append(opts, s)
 	}
 	for _, p := range opts {
-		if p == "mmf" {
-			t.Errorf("hidden provider mmf reached the quota provider list: %v", opts)
+		if p == "bluesminds" {
+			t.Errorf("hidden provider bluesminds reached the quota provider list: %v", opts)
 		}
 	}
 	if len(opts) != 2 {

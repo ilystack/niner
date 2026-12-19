@@ -100,6 +100,11 @@ func resolveExecutor(
 func (h *ChatHandler) tryForwardWithConnection(f forwardRequestParams) error {
 	ctx, w := f.Ctx, f.W
 	provider, model := f.Provider, f.Model
+	if providers.ResolveAlias(provider) == "devin-cli" {
+		if settings := h.settingsForRequest(ctx); settings != nil && settings.DevinCLIDisabled {
+			return errors.New("Devin CLI is disabled in Providers")
+		}
+	}
 	connectionID, connData := f.ConnectionID, f.ConnData
 	// authType is a DB column, not part of the data blob; ForwardMinimaxCode
 	// needs it to tell a desktop-app lease connection from an OAuth one.

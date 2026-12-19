@@ -9,8 +9,7 @@ import (
 )
 
 // fitToolNamesNoToolsBody is a realistic tool-free request: 12 conversation
-// turns and about 5 KB of prompt, which is what the MiMo free lane forwards
-// through FitToolNames before discovering there is nothing to fit.
+// turns and about 5 KB of prompt.
 func fitToolNamesNoToolsBody() []byte {
 	var sb strings.Builder
 	sb.WriteString(`{"model":"mimo-v2.6-flash","messages":[`)

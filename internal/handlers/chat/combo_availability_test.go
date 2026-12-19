@@ -24,6 +24,32 @@ func seedAvailabilityConnection(t testing.TB, database *db.Repo, id, provider st
 	}
 }
 
+func TestComboAvailability_DevinAndRetiredProviders(t *testing.T) {
+	database, cleanup := setupChatTestDB(t)
+	defer cleanup()
+	repo := db.NewRepo(database)
+	h := NewChatHandler(repo)
+	for _, disabled := range []bool{false, true, false} {
+		if err := repo.UpdateSettingsRaw(map[string]any{"devinCliDisabled": disabled}); err != nil {
+			t.Fatal(err)
+		}
+		avail := h.loadComboAvailability(t.Context())
+		for _, entry := range []string{"devin-cli/swe-1.6", "dv/custom/model"} {
+			if avail.isEntryAvailable(entry) == disabled {
+				t.Errorf("wrong availability for %s with devinCliDisabled=%v", entry, disabled)
+			}
+		}
+		for _, id := range []string{"opencode-acp", "ocacp", "mimo-free", "mmf"} {
+			if avail.isEntryAvailable(id + "/old-model") {
+				t.Errorf("retired provider %s is still available", id)
+			}
+		}
+		if !avail.isEntryAvailable("oc/big-pickle") || !avail.isEntryAvailable("xiaomi-mimo/mimo-v2.5") {
+			t.Fatal("unrelated providers must stay available")
+		}
+	}
+}
+
 func TestComboAvailability_DisabledModelsAndProvidersSkippedAndRestored(t *testing.T) {
 	var firstHits atomic.Int32
 	firstUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -161,7 +161,7 @@ var usageSupportedProviders = []string{
 	"commandcode", "commandcode-goat", "deepseek", "gemini-cli", "gemini-web", "github", "glm", "glm-cn",
 	"grok-cli", "groq", "kimi", "kiro", "minimax", "minimax-cn", "minimax-code",
 	"minimax-code-global", "ollama", "opendesign",
-	"free-pi", "freebuff", "opencode-acp", "opencode-go", "opencode-zen", "qoder", "qoder-cn", "qoder-team", "synthetic", "trae",
+	"free-pi", "freebuff", "opencode-go", "opencode-zen", "qoder", "qoder-cn", "qoder-team", "synthetic", "trae",
 	"vercel-ai-gateway", "xiaomi-mimo", "zed",
 	"zcode",
 }

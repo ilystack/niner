@@ -121,16 +121,11 @@ func (h *ChatHandler) connectedProviderIDs(conns []*models.ProviderConnection) m
 // hiddenProvider reports whether a provider id — or the canonical id it
 // resolves to — is marked Hidden. Hidden providers still serve traffic; they
 // are simply not offered, so every path that publishes a catalog skips them.
-//
-// The alias is resolved before the lookup because the publishing loops visit
-// each spelling that resolves to itself: `mimo-free` and its `mmf` alias are
-// two separate ProviderModels keys, so an alias-only check would let one
-// spelling through while blocking the other.
 func hiddenProvider(providerID string) bool {
 	if providerID == "" {
 		return false
 	}
-	return providers.KnownProviders[providers.ResolveAlias(providerID)].Hidden
+	return providers.IsRetired(providerID) || providers.KnownProviders[providers.ResolveAlias(providerID)].Hidden
 }
 
 // isUsableProvider reports whether a provider id (or its canonical form) is

@@ -276,7 +276,7 @@ func (h *DashboardHandler) HandleGetUsageProviders(w http.ResponseWriter, r *htt
 	for _, c := range conns {
 		if c.Provider != "" && !seen[c.Provider] {
 			canonical := providers.ResolveAlias(c.Provider)
-			if cfg, ok := providers.KnownProviders[canonical]; ok && cfg.Hidden {
+			if providers.IsRetired(canonical) || providers.KnownProviders[canonical].Hidden {
 				continue
 			}
 			seen[c.Provider] = true

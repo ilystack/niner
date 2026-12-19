@@ -123,8 +123,8 @@ func TestHandleGetUsageProvidersMostKeysIgnoresHiddenProvider(t *testing.T) {
 	defer cleanup()
 	h := NewDashboardHandler(repo)
 
-	seedUsageProviderConn(t, repo, "c-mimo-1", "mimo-free")
-	seedUsageProviderConn(t, repo, "c-mimo-2", "mimo-free")
+	seedUsageProviderConn(t, repo, "c-bluesminds-1", "bluesminds")
+	seedUsageProviderConn(t, repo, "c-bluesminds-2", "bluesminds")
 	seedUsageProviderConn(t, repo, "c-openai-1", "openai")
 
 	resp := getUsageProviders(t, h)

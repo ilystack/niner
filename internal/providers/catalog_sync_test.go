@@ -3,12 +3,42 @@ package providers
 import (
 	"context"
 	json "encoding/json/v2"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"strings"
 	"testing"
 )
+
+func BenchmarkSyncModelCatalog(b *testing.B) {
+	var body strings.Builder
+	body.WriteString(`{"opencode":{"models":{`)
+	for i := 0; i < 2000; i++ {
+		if i > 0 {
+			body.WriteByte(',')
+		}
+		fmt.Fprintf(&body, `"model-%d":{"modalities":{"input":["text","image"]},"limit":{"context":8192,"output":4096},"cost":{"input":1,"output":2}}`, i)
+	}
+	body.WriteString("}}}")
+	payload := []byte(body.String())
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(payload)
+	}))
+	defer server.Close()
+	base, err := url.Parse(server.URL)
+	if err != nil {
+		b.Fatal(err)
+	}
+	client := &http.Client{Transport: rewriteTransport{base: base}}
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := SyncModelCatalog(b.Context(), client, ""); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
 
 // rewriteTransport sends every request to the mock server, so the real
 // SyncModelCatalog (which targets the models.dev constant) can be driven

@@ -4,6 +4,7 @@ import { loadPickerExtras, type PickerExtrasSource } from './pickerExtras'
 
 function source(overrides: Partial<PickerExtrasSource> = {}): PickerExtrasSource {
   return {
+    getSettings: async () => ({}),
     getModelAliases: async () => ({ aliases: { cbcn: 'codebuddy-cn/sonnet' } }),
     getCustomModels: async () => ({ models: [{ id: 'my-model', providerAlias: 'openai' }] }),
     getDisabledModels: async () => ({ disabled: { openai: ['gpt-4-32k'] } }),
@@ -46,6 +47,7 @@ describe('loadPickerExtras', () => {
     }
     const extras = await loadPickerExtras(
       source({
+        getSettings: fail,
         getModelAliases: fail,
         getCustomModels: fail,
         getDisabledModels: fail,
@@ -54,6 +56,7 @@ describe('loadPickerExtras', () => {
     )
 
     assert.deepEqual(extras, {
+      devinCliDisabled: true,
       modelAliases: {},
       customModels: [],
       disabledModels: {},

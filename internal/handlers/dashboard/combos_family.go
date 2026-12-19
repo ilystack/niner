@@ -93,7 +93,12 @@ func (h *DashboardHandler) usableModelFamilies(ctx context.Context) (map[string]
 	}
 
 	groups := make(map[string][]string)
+	settings := h.Repo.SettingsSharedForRequest(ctx)
+	devinDisabled := settings != nil && settings.DevinCLIDisabled
 	for providerID := range active {
+		if providers.ExcludedFromSelection(providerID, devinDisabled) {
+			continue
+		}
 		alias := providers.GetProviderAlias(providerID)
 		for _, modelID := range providers.GetProviderModels(providerID) {
 			if !isUsableChatModel(providerID, modelID, disabled[alias]) {
@@ -108,6 +113,9 @@ func (h *DashboardHandler) usableModelFamilies(ctx context.Context) (map[string]
 	// its family too, so a hand-added gateway model can backstop the catalog.
 	for _, key := range custom {
 		alias, model := splitAliasModel(key)
+		if providers.ExcludedFromSelection(alias, devinDisabled) {
+			continue
+		}
 		groups[modelFamily(model)] = appendUnique(groups[modelFamily(model)], alias+"/"+model)
 	}
 

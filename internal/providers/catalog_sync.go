@@ -2,13 +2,13 @@ package providers
 
 import (
 	"context"
-	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -150,11 +150,6 @@ var ProviderAliases = map[string]string{
 	// zen/* model missed the catalog and fell through to the substring table
 	// (128000/4096) even though the catalog carries the real window.
 	"openai-compatible-chat-opencode-free-bridge": "opencode",
-	// The opencode-acp lane serves the same weights through the OpenCode CLI,
-	// and models.dev files them under `opencode`. The mapping is only a
-	// catalog lookup key — routing and credentials stay strictly
-	// opencode-acp-owned.
-	"opencode-acp": "opencode",
 }
 
 // GetCatalogState returns the current synchronization state.
@@ -539,11 +534,6 @@ func SyncModelCatalog(ctx context.Context, client *http.Client, filePath string)
 		return errors.New(errText)
 	}
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 50<<20)) // 50MB limit
-	if err != nil {
-		return fmt.Errorf("read catalog body: %w", err)
-	}
-
 	// models.dev format: map of providerID -> providerData { models: map[modelID]modelData }.
 	// Each model declares `modalities: { input: ["text","image",…], output: […] }`;
 	// an earlier revision used a boolean `modality` map, which no longer exists,
@@ -561,7 +551,8 @@ func SyncModelCatalog(ctx context.Context, client *http.Client, filePath string)
 		} `json:"models"`
 	}
 
-	if err := json.Unmarshal(body, &rawData); err != nil {
+	// Decode directly from the bounded stream to avoid retaining a second copy.
+	if err := json.UnmarshalRead(io.LimitReader(resp.Body, 50<<20), &rawData); err != nil {
 		syncStateMu.Lock()
 		syncState.LastError = err.Error()
 		syncStateMu.Unlock()
@@ -573,6 +564,9 @@ func SyncModelCatalog(ctx context.Context, client *http.Client, filePath string)
 	pricesMap := make(map[string]SyncedModelPricing)
 
 	for provID, provData := range rawData {
+		// All models for this provider share the same alias expansion.
+		locals := catalogProviderKeys(provID)
+		hasProv := slices.Contains(locals, provID)
 		// Several upstream ids normalize to the same base (claude-opus-4-thinking:1024,
 		// :8192, :32768 …) and must not stack their modalities.
 		seen := make(map[string]bool, len(provData.Models))
@@ -600,11 +594,7 @@ func SyncModelCatalog(ctx context.Context, client *http.Client, filePath string)
 					declared.VideoInput = true
 				}
 			}
-			if declared != (SyncedModelModalities{}) {
-				for _, key := range catalogProviderKeys(provID) {
-					modelsMap[key+":"+base] = declared
-				}
-			}
+			hasModalities := declared != (SyncedModelModalities{})
 
 			// Limits belong to the gateway — each truncates differently — so they
 			// stay keyed by provider + model.
@@ -620,8 +610,13 @@ func SyncModelCatalog(ctx context.Context, client *http.Client, filePath string)
 			// Prices: only when both input and output are present (upstream
 			// toPricing rejects otherwise). Absent rates stay nil so an
 			// explicit zero is preserved rather than being dropped.
-			if mData.Cost != nil && mData.Cost.Input != nil && mData.Cost.Output != nil {
-				pricing := SyncedModelPricing{
+			hasPrice := mData.Cost != nil && mData.Cost.Input != nil && mData.Cost.Output != nil
+			if !hasPrice && !hasModalities {
+				continue
+			}
+			var pricing SyncedModelPricing
+			if hasPrice {
+				pricing = SyncedModelPricing{
 					InputPer1M:         mData.Cost.Input,
 					OutputPer1M:        mData.Cost.Output,
 					CachedPer1M:        mData.Cost.CacheRead,
@@ -629,18 +624,17 @@ func SyncModelCatalog(ctx context.Context, client *http.Client, filePath string)
 					CacheCreationPer1M: mData.Cost.CacheWrite,
 					LongContext:        syncedLongContextPricing(mData.Cost),
 				}
-				locals := catalogProviderKeys(provID)
-				for _, local := range locals {
-					pricesMap[local+":"+base] = pricing
-				}
-				hasProv := false
-				for _, l := range locals {
-					if l == provID {
-						hasProv = true
-					}
-				}
 				if !hasProv {
 					pricesMap[provID+":"+base] = pricing
+				}
+			}
+			for _, local := range locals {
+				key := local + ":" + base
+				if hasModalities {
+					modelsMap[key] = declared
+				}
+				if hasPrice {
+					pricesMap[key] = pricing
 				}
 			}
 		}
@@ -671,7 +665,7 @@ func SyncModelCatalog(ctx context.Context, client *http.Client, filePath string)
 	// what keeps a sync interrupted halfway from leaving a truncated catalog
 	// behind, which the next boot would fail to decode.
 	if filePath != "" {
-		if outBytes, err := json.Marshal(synced, jsontext.WithIndent("  ")); err == nil {
+		if outBytes, err := json.Marshal(synced); err == nil {
 			if writeErr := atomicfile.WriteFile(filePath, outBytes, 0o644); writeErr != nil {
 				// The in-memory catalog is already live; a disk failure must not
 				// fail an otherwise successful sync.

@@ -277,6 +277,7 @@ type SettingsData struct {
 	TotalRequestTimeoutMs int                             `json:"totalRequestTimeoutMs,omitempty"`
 	ComboStrategies       map[string]ComboStrategy        `json:"comboStrategies,omitempty"`
 	ProviderStrategies    map[string]ProviderStrategy     `json:"providerStrategies,omitempty"`
+	DevinCLIDisabled      bool                            `json:"devinCliDisabled,omitempty"`
 	CapacityAdapter       map[string]CapacityAdapterEntry `json:"capacityAdapter,omitempty"`
 	ProviderOverrides     map[string]ProviderOverrides    `json:"providerOverrides,omitempty"`
 	// PerModelRateLimit caps requests per model on CUSTOM providers, so one hot

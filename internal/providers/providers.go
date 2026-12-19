@@ -90,8 +90,7 @@ type ProviderConfig struct {
 
 	// Hidden keeps a provider out of the lists a person scans — the provider
 	// pickers, the quota page — while leaving it fully reachable: connections
-	// still resolve it and requests still route to it. The MMF entries use it
-	// because they exist to serve traffic, not to be chosen.
+	// still resolve it and requests still route to it.
 	Hidden bool
 
 	// RequireClaudeToolType marks providers whose Anthropic-compatible Messages

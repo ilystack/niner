@@ -457,6 +457,7 @@ export interface Settings {
   outboundProxyUrl?: string
   outboundNoProxy?: string
   providerStrategies?: Record<string, ProviderStrategyConfig>
+  devinCliDisabled?: boolean
   /**
    * Codex plan order: rank eligible Codex connections by the operator's tier
    * list before the manual `priority` order. Off by default; the stored

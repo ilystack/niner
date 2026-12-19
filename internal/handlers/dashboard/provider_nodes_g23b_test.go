@@ -7,12 +7,6 @@ import (
 	"niner/proxy/internal/providers"
 )
 
-// The G23b spec (docs/superpowers/specs/2026-10-19-mmf-selfhosted-spec.md §7)
-// names two defects that a loopback caller could drive past the SSRF gate:
-// a metadata endpoint reached through the local-caller bypass, and the MMF
-// entry having no way to stay out of the provider pickers. Both are pinned
-// here because neither had a failing test before.
-
 // TestValidateProviderNode_LocalCallerStillBlockedFromCloudMetadata is the
 // bypass the spec's Step 2 closes. nodeRequestIsLocal short-circuits the whole
 // SSRF gate, so a browser on the same machine could point a node at the cloud
@@ -103,23 +97,7 @@ func TestValidateProviderNode_LocalCallerBlockedFromMetadataSpellings(t *testing
 	})
 }
 
-// TestKnownProviders_MMFIsHidden pins Step 1 of the same spec: mimo-free is a
-// no-auth provider that must stay reachable (connections resolve it) while
-// staying out of the lists a person scans. Without a Hidden field on the
-// config there is nothing for a listing path to consult, so every picker that
-// iterates KnownProviders shows it.
-func TestKnownProviders_MMFIsHidden(t *testing.T) {
-	cfg, ok := providers.KnownProviders["mimo-free"]
-	if !ok {
-		t.Fatal("mimo-free missing from the registry")
-	}
-	if !cfg.Hidden {
-		t.Error("mimo-free is listed in the provider pickers; it must declare Hidden")
-	}
-	if !cfg.NoAuth {
-		t.Error("mimo-free lost NoAuth: connections with no key would be refused")
-	}
-
+func TestKnownProvidersVisibleByDefault(t *testing.T) {
 	// The flag must not leak onto providers a person is expected to connect.
 	for _, id := range []string{"claude", "deepseek", "openai"} {
 		c, ok := providers.KnownProviders[id]
@@ -127,7 +105,7 @@ func TestKnownProviders_MMFIsHidden(t *testing.T) {
 			continue
 		}
 		if c.Hidden {
-			t.Errorf("%s is hidden; only the MMF family should be", id)
+			t.Errorf("%s should be visible", id)
 		}
 	}
 }

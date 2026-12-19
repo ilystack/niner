@@ -18,7 +18,6 @@ var ProviderAliasMap = map[string]string{
 	"au":                "autoclaw",
 	"ag":                "antigravity",
 	"agcpy":             "agy-acp",
-	"ocacp":             "opencode-acp",
 	"ali":               "alicode",
 	"ali-tp":            "alitp-intl",
 	"alii":              "alicode-intl",
@@ -96,7 +95,6 @@ var ProviderAliasMap = map[string]string{
 	// credits lane. `mmg` is upstream's own alias for the global site.
 	"mmc":               "minimax-code",
 	"mmg":               "minimax-code-global",
-	"mmf":               "mimo-free",
 	"nb":                "nanobanana",
 	"muse-ai":           "muse",
 	"meta-model-api":    "muse",
@@ -173,6 +171,20 @@ func ResolveAlias(alias string) string {
 		return canonical
 	}
 	return alias
+}
+
+// IsRetired recognizes obsolete IDs in saved data without registering providers.
+func IsRetired(id string) bool {
+	switch id {
+	case "opencode-acp", "ocacp", "mimo-free", "mmf":
+		return true
+	}
+	return false
+}
+
+// ExcludedFromSelection applies to both new and saved combo members.
+func ExcludedFromSelection(id string, devinDisabled bool) bool {
+	return IsRetired(id) || (devinDisabled && ResolveAlias(id) == "devin-cli")
 }
 
 // ModelAliasResolution is the resolved form of a niner model alias: the base
