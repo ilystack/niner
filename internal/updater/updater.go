@@ -16,8 +16,8 @@ import (
 
 // CurrentVersion is the active niner application version.
 // Can be overridden at build time via -ldflags "-X niner/proxy/internal/updater.CurrentVersion=1.8.8"
-// Default fallback is read from version.json at init if not overridden.
-var CurrentVersion = "1.0.0"
+// Source builds without linker flags use this fallback.
+var CurrentVersion = "1.0.1"
 
 // DefaultUpdateURL is the primary remote version manifest URL.
 var DefaultUpdateURL = "https://raw.githubusercontent.com/ilystack/niner/main/version.json"
