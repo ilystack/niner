@@ -107,6 +107,8 @@ On Windows, rename the file to `niner.exe` and run `.\niner.exe` from its folder
 
 ### Docker
 
+Niner uses SQLite by default. Both Docker Run and Docker Compose run Niner in a single container. The examples below store the database at `/data/db/data.sqlite` in a persistent volume. No separate database server is required.
+
 With Git and Docker installed, build the image from this fork. The [Dockerfile](./Dockerfile) builds both the dashboard and the gateway. The Go version below comes from the `toolchain` line in [go.mod](./go.mod).
 
 ```sh
@@ -169,7 +171,9 @@ volumes:
 
 ## Updating Niner
 
-**Already running the repository's Compose stack on a VPS?** Run these commands on the host from your original Niner checkout on `main`. Older dashboards can still show `niner update` until you rebuild once. Keep the same Compose project name, volume and `.env`. Check that `GO_VERSION` and `INITIAL_PASSWORD` are set. The current stack binds to localhost, so use a local reverse proxy or [SSH tunnel](#linux) for remote access.
+**Using the [root Compose file](./docker-compose.yml) on a VPS?** Run these commands on the host from your original Niner checkout on `main`. Older dashboards can still show `niner update` until you rebuild once. Keep the same Compose project name, volume and `.env`. Check that `GO_VERSION` and `INITIAL_PASSWORD` are set. The current stack binds to localhost, so use a local reverse proxy or [SSH tunnel](#linux) for remote access.
+
+Back up your SQLite database before upgrading. Avoid `docker compose down -v` because it removes the project's data volume.
 
 ```sh
 git pull --ff-only &&
@@ -185,15 +189,12 @@ This sets the Go version for the current shell after pulling. Keep `GO_VERSION` 
 git pull --ff-only && docker compose up -d --build
 ```
 
-Back up the database before upgrading. Never use `docker compose down -v` during an upgrade. For the PostgreSQL stack, keep the original `POSTGRES_PASSWORD` and `INITIAL_PASSWORD` in `deploy/.env` and confirm that `db` is healthy before updating only `router`.
-
 The sidebar shows **Update guide** for containers and source checkouts. **Copy command** copies the command for the detected installation. Run Docker commands on the host. Niner does not require access to the Docker socket. Binary replacement and automatic installation are disabled for managed deployments, including when `AUTO_UPDATE=true`. Release notifications stay enabled.
 
 | Installation | How to update |
 | --- | --- |
 | Native binary | Use **Update now** or run `niner update`. |
 | Single-service Compose with a registry image | Run `docker compose pull && docker compose up -d` in the Compose directory. Change a pinned tag first. |
-| [PostgreSQL stack](./deploy/docker-compose.yml) | From `deploy/`, run `docker compose pull router && docker compose up -d --no-deps router` to leave PostgreSQL running. |
 | Docker Run | Pull the new image or rebuild `niner:local`. Recreate the container with the original volume, environment, ports and other options. Restarting the old container keeps the old image. |
 | `go run` | Pull the changes, [rebuild the dashboard](#build-from-source), then restart the Go process. |
 
@@ -255,7 +256,11 @@ The default port is `20130`. Set `PORT` to change it and update the client URL a
 | macOS, Linux, Termux | `~/.niner` |
 | Docker examples above | `/data` inside the container |
 
-Set `DATA_DIR` to move the storage directory, `DB_PATH` to choose a SQLite file, or `DATABASE_URL` for PostgreSQL. `DATABASE_URL` takes precedence over `DB_PATH`. Stop Niner before copying the SQLite directory for a backup. See [the environment reference](./.env.example) for more options.
+Set `DATA_DIR` to move the storage directory or `DB_PATH` to choose a SQLite file. Stop Niner before copying the SQLite directory for a backup. See [the environment reference](./.env.example) for more options.
+
+### Advanced deployment (optional)
+
+If you prefer a separate database server, see the [PostgreSQL deployment, migration and upgrade guide](./deploy/README.md).
 
 ## Build from source
 

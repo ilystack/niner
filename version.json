@@ -1,4 +1,4 @@
 {
-  "latestVersion": "1.0.1",
-  "releaseNotes": "v1.0.1: Simplified the login page and made the gateway listen on localhost by default. LAN deployments must set HOST or BIND_ADDR. The standard proxy now verifies TLS certificates by default. Docker Compose requires INITIAL_PASSWORD."
+  "latestVersion": "1.1.0",
+  "releaseNotes": "Niner now shows update instructions for your installation. Docker deployments and source checkouts keep release notifications without replacing the running binary. Native installations retain self-update support. Docker images support Linux AMD64 and ARM64. SQLite remains the default database."
 }
