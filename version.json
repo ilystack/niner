@@ -1,4 +1,4 @@
 {
-    "latestVersion":  "1.5.0",
-    "releaseNotes":  "Improved model context window and max output detection without guessing: feeds now parse Gemini, vLLM, and OpenRouter limit fields (ignoring max_tokens), cross-provider matching stays conservative and rejects conflicts, and detected limits persist alongside their source while keeping operator overrides. Fabricated max output values above 50% of context are treated as unknown for display, grouping, and clamping without modifying raw data. Combo modals now group models by context ladder (<=64K, 128K, 200-256K, 400-512K, 1M, 2M+, Unknown) while showing exact numbers and the limiting model, and allow manual context entry for Unknown models in both the draft list and the Add Models Manually picker."
+    "latestVersion":  "1.5.1",
+    "releaseNotes":  "Speeds up /v1/models by reusing connection, combo, and model data within each request. Loads the Providers, Combos, Usage, Quota Tracker, and Proxy Pools panels on demand to reduce the dashboard's initial download. Improves model-limit evidence and request log summaries, skips building request details when detail logging is disabled, and removes unused dashboard dependencies and retired tooling."
 }
