@@ -1,4 +1,4 @@
 {
-  "latestVersion": "1.2.0",
-  "releaseNotes": "You can now disable Devin CLI in Providers. Disabled Devin CLI models are hidden from the combo picker and skipped in existing combos. OpenCode CLI (ACP) and MiMo Code Free have been removed. Review any combos that used them. Model catalog synchronization now uses fewer memory allocations."
+    "latestVersion":  "1.3.0",
+    "releaseNotes":  "Model discovery defaults to operator-added models when configured. Use ?all=1 for the full static catalog or ?connected=1 for connected providers. The combo editor groups models by context window and shows known output limits. Disabled Devin CLI has a clear provider state."
 }
