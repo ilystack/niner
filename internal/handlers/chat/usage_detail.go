@@ -45,20 +45,6 @@ func (h *ChatHandler) LogFailure(
 		usage = &translator.OpenAIUsage{}
 	}
 	now := time.Now().UTC()
-	reqID := fmt.Sprintf("%d-%s", now.UnixMilli(), info.Model)
-	tokens := map[string]int{
-		"prompt_tokens":               usage.PromptTokens,
-		"completion_tokens":           usage.CompletionTokens,
-		"cached_tokens":               usage.GetCachedTokens(),
-		"cache_creation_input_tokens": usage.CacheCreationInputTokens,
-	}
-	addCacheCreationSplit(tokens, usage)
-	if info.SavedTokens > 0 {
-		tokens["original_input_tokens"] = info.OriginalInputTokens
-		tokens["compressed_input_tokens"] = info.OriginalInputTokens - info.SavedTokens
-		tokens["saved_tokens"] = info.SavedTokens
-		tokens["saved_percent"] = info.SavedPercent
-	}
 	statusCode := http.StatusBadGateway
 	var upstreamErr *upstreamError
 	if errors.As(err, &upstreamErr) && upstreamErr.StatusCode > 0 {
@@ -81,17 +67,6 @@ func (h *ChatHandler) LogFailure(
 		message = "request failed"
 	}
 	message = sanitizeDetailError(message)
-	var responseContent string
-	if metrics != nil {
-		responseContent = metrics.ResponseBuf.String()
-		if len(responseContent) > constants.MaxResponseContentLen {
-			responseContent = truncateDetailText(responseContent, constants.MaxResponseContentLen, "...[truncated]")
-		}
-	}
-	startedAt := info.StartedAt
-	if startedAt.IsZero() {
-		startedAt = now.Add(-time.Duration(latencyMs) * time.Millisecond)
-	}
 
 	status := "error"
 	if isClientCanceled(ctx, err) || statusCode == StatusClientClosedRequest {
@@ -103,67 +78,89 @@ func (h *ChatHandler) LogFailure(
 	tools := detection.ExtractToolCallsFromOpenAIMessages(openaiReq.Messages)
 	findings := detection.DetectLoops(tools, message)
 	var loopWarning string
-
-	failurePayload := map[string]any{
-		"id":             reqID,
-		"provider":       info.Provider,
-		"model":          info.Model,
-		"requestedModel": info.RequestedModel,
-		"connectionId":   info.ConnectionID,
-		"connName":       info.ConnName,
-		"connEmail":      info.ConnEmail,
-		"account":        info.AccountLabel(),
-		"apiKey":         maskAPIKey(info.APIKey),
-		"combo":          info.ComboName,
-		"protocol":       info.Protocol,
-		"cacheSource":    info.CacheSource,
-		"status":         status,
-		"timestamp":      now.Format("2006-01-02T15:04:05.000Z"),
-		"startedAt":      startedAt.Format("2006-01-02T15:04:05.000Z"),
-		"endedAt":        now.Format("2006-01-02T15:04:05.000Z"),
-		"latency": map[string]int64{
-			"ttft":  metricsTTFT(metrics),
-			"total": latencyMs,
-		},
-		"tokens":   tokens,
-		"request":  map[string]any{"messages": extractMessagesForLogging(openaiReq.Messages)},
-		"response": map[string]any{"error": message, "status": statusCode, "content": responseContent},
-	}
 	if len(findings) > 0 {
-		failurePayload["anomalies"] = findings
 		loopWarning = findings[0].Message
 	}
 
-	if rec := FallbackAttemptRecorderFrom(ctx); rec != nil {
-		if attempts := rec.Snapshot(); len(attempts) > 0 {
-			failurePayload["attempts"] = attempts
+	var failureID, failureData string
+	if h.shouldLogRequestDetail(ctx, true) {
+		failureID = fmt.Sprintf("%d-%s", now.UnixMilli(), info.Model)
+		tokens := map[string]int{
+			"prompt_tokens":               usage.PromptTokens,
+			"completion_tokens":           usage.CompletionTokens,
+			"cached_tokens":               usage.GetCachedTokens(),
+			"cache_creation_input_tokens": usage.CacheCreationInputTokens,
 		}
-	}
-	// The settings read decides whether a row is written at all, so the mask
-	// runs only then: observability "off" pays no scan for a payload that is
-	// never stored. A failed request is the one an operator re-reads most, and
-	// its row goes to disk like any other — mask the pasted credentials out of
-	// it before the marshal.
-	logDetail := h.shouldLogRequestDetail(ctx, true)
-	if logDetail {
-		failurePayload = redactStoredSecrets(failurePayload)
-	}
+		addCacheCreationSplit(tokens, usage)
+		if info.SavedTokens > 0 {
+			tokens["original_input_tokens"] = info.OriginalInputTokens
+			tokens["compressed_input_tokens"] = info.OriginalInputTokens - info.SavedTokens
+			tokens["saved_tokens"] = info.SavedTokens
+			tokens["saved_percent"] = info.SavedPercent
+		}
+		var responseContent string
+		if metrics != nil {
+			responseContent = metrics.ResponseBuf.String()
+			if len(responseContent) > constants.MaxResponseContentLen {
+				responseContent = truncateDetailText(responseContent, constants.MaxResponseContentLen, "...[truncated]")
+			}
+		}
+		startedAt := info.StartedAt
+		if startedAt.IsZero() {
+			startedAt = now.Add(-time.Duration(latencyMs) * time.Millisecond)
+		}
 
-	reqData, marshalErr := json.Marshal(failurePayload)
-	if marshalErr != nil {
-		return
+		failurePayload := map[string]any{
+			"id":             failureID,
+			"provider":       info.Provider,
+			"model":          info.Model,
+			"requestedModel": info.RequestedModel,
+			"connectionId":   info.ConnectionID,
+			"connName":       info.ConnName,
+			"connEmail":      info.ConnEmail,
+			"account":        info.AccountLabel(),
+			"apiKey":         maskAPIKey(info.APIKey),
+			"combo":          info.ComboName,
+			"protocol":       info.Protocol,
+			"cacheSource":    info.CacheSource,
+			"status":         status,
+			"timestamp":      now.Format("2006-01-02T15:04:05.000Z"),
+			"startedAt":      startedAt.Format("2006-01-02T15:04:05.000Z"),
+			"endedAt":        now.Format("2006-01-02T15:04:05.000Z"),
+			"latency": map[string]int64{
+				"ttft":  metricsTTFT(metrics),
+				"total": latencyMs,
+			},
+			"tokens":   tokens,
+			"request":  map[string]any{"messages": extractMessagesForLogging(openaiReq.Messages)},
+			"response": map[string]any{"error": message, "status": statusCode, "content": responseContent},
+		}
+		if len(findings) > 0 {
+			failurePayload["anomalies"] = findings
+		}
+
+		if rec := FallbackAttemptRecorderFrom(ctx); rec != nil {
+			if attempts := rec.Snapshot(); len(attempts) > 0 {
+				failurePayload["attempts"] = attempts
+			}
+		}
+		reqData, marshalErr := json.Marshal(redactStoredSecrets(failurePayload))
+		if marshalErr != nil {
+			log.Error("usage", "marshal failed request detail failed", "error", marshalErr)
+		} else {
+			failureData = string(reqData)
+		}
 	}
 
 	isProxyBlocked := upstreamErr != nil && strings.Contains(string(upstreamErr.Body), `"proxy_error"`)
 
 	failureRepo := h.Repo
-	failureID, failureProvider := reqID, info.Provider
+	failureProvider := info.Provider
 	failureModel, failureConn := info.Model, info.ConnectionID
-	failureData := string(reqData)
 	failureAPIKey, failureEndpoint := info.APIKey, info.Endpoint
 
 	enqueueUsageWrite(func() {
-		if logDetail {
+		if failureData != "" {
 			if insertErr := failureRepo.InsertRequestDetail(
 				failureID,
 				failureProvider,
@@ -239,15 +236,6 @@ func truncateDetailText(s string, max int, suffix string) string {
 
 // isInvalidRune reports whether r is a byte sequence Go could not decode.
 func isInvalidRune(r rune) bool { return r == utf8.RuneError }
-
-// extractRequestMessages extracts truncated messages from the request body for logging.
-func extractRequestMessages(body []byte) []loggedMessage {
-	var req translator.OpenAIRequest
-	if err := json.Unmarshal(body, &req); err != nil {
-		return nil
-	}
-	return extractMessagesForLogging(req.Messages)
-}
 
 func extractMessagesForLogging(messages []translator.OpenAIMessage) []loggedMessage {
 	if len(messages) == 0 {

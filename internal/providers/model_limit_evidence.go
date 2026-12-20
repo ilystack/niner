@@ -79,14 +79,25 @@ func SnapshotModelLimits() ModelLimitIndex {
 
 // Resolve matches identities before comparing numbers. Conflicting evidence
 // at the best available rank leaves that field unknown.
+//
+// Resolution order (context and output independently):
+//  1. provider-feed (rank 5) — provider's own live catalog feed
+//  2. catalog same-provider (rank 4) — synced models.dev entry for provider+model
+//  3. registry same-provider (rank 3) — exact static table entry for provider+model
+//  4. cross-provider exact slug (rank 2) — peer-feed / models.dev / registry
+//  5. cross-provider base slug (rank 1) — after conservative :free/-free strip
+//  6. family pattern estimate (source="estimate") — labeled "perkiraan" in UI
+//  7. unknown (0) — never a fabricated default (128K/200K)
 func (index ModelLimitIndex) Resolve(provider, model string) (ModelLimitEvidence, [2]bool) {
 	vendor, slug := modelLimitIdentity(provider, model)
+	baseSlug := withoutFreeTier(slug)
 	canonical := ResolveAlias(provider)
 	var results [2]ModelLimit
 	var ambiguous [2]bool
 	var ranks [2]int
 	var vendors [2]string
-	for _, d := range index.bySlug[withoutFreeTier(slug)] {
+	genericAlias := isGenericGatewayModel(baseSlug)
+	for _, d := range index.bySlug[baseSlug] {
 		if vendor != "" && d.vendor != "" && vendor != d.vendor {
 			continue
 		}
@@ -98,17 +109,16 @@ func (index ModelLimitIndex) Resolve(provider, model string) (ModelLimitEvidence
 		if sameProvider && strings.EqualFold(strings.TrimPrefix(model, "models/"), strings.TrimPrefix(d.model, "models/")) {
 			switch source {
 			case "peer-feed":
-				rank, source = 4, "provider-feed"
+				rank, source = 5, "provider-feed"
+			case "catalog":
+				rank = 4
 			default:
 				rank = 3
 			}
 		}
 		// Gateway aliases do not identify the underlying model across providers.
-		switch withoutFreeTier(slug) {
-		case "free-ai", "auto", "default", "free", "latest":
-			if rank < 4 {
-				continue
-			}
+		if genericAlias && rank < 5 {
+			continue
 		}
 		for i, tokens := range d.values {
 			if tokens <= 0 || rank < ranks[i] {
@@ -142,10 +152,29 @@ func (index ModelLimitIndex) Resolve(provider, model string) (ModelLimitEvidence
 			results[i] = ModelLimit{}
 		}
 	}
+	// Family pattern fallback ("perkiraan"): fill only fields that have neither
+	// authoritative evidence nor a conflict, and never guess for generic aliases.
+	if !genericAlias && ((results[0].Tokens == 0 && !ambiguous[0]) || (results[1].Tokens == 0 && !ambiguous[1])) {
+		estCtx, estOut, pattern := LookupPatternTokenLimits(model)
+		if results[0].Tokens == 0 && !ambiguous[0] && estCtx > 0 {
+			results[0] = ModelLimit{Tokens: estCtx, Source: "estimate", Model: pattern}
+		}
+		if results[1].Tokens == 0 && !ambiguous[1] && estOut > 0 && IsPlausibleMaxOutput(results[0].Tokens, estOut) {
+			results[1] = ModelLimit{Tokens: estOut, Source: "estimate", Model: pattern}
+		}
+	}
 	if !IsPlausibleMaxOutput(results[0].Tokens, results[1].Tokens) {
 		results[1] = ModelLimit{}
 	}
 	return ModelLimitEvidence{Context: results[0], Output: results[1]}, ambiguous
+}
+
+func isGenericGatewayModel(baseSlug string) bool {
+	switch baseSlug {
+	case "free-ai", "auto", "default", "free", "latest":
+		return true
+	}
+	return false
 }
 
 func isCatalogProvider(provider, candidate, source string) bool {
@@ -163,10 +192,15 @@ func isCatalogProvider(provider, candidate, source string) bool {
 var modelDateSuffix = regexp.MustCompile(`-(\d{4}-\d{2}-\d{2}|\d{8}|\d{4})$`)
 
 func modelLimitIdentity(provider, model string) (vendor, slug string) {
-	model = strings.ToLower(strings.TrimSpace(strings.TrimPrefix(model, "models/")))
+	model = strings.ToLower(strings.TrimSpace(model))
+	model = strings.TrimPrefix(model, "models/")
+	model = strings.TrimPrefix(model, "hf:")
 	prefix, leaf, qualified := strings.CutLast(model, "/")
 	if qualified {
 		vendor, slug = prefix, leaf
+		if _, last, multi := strings.CutLast(vendor, "/"); multi {
+			vendor = last
+		}
 		switch vendor {
 		case "deepseek-ai":
 			vendor = "deepseek"

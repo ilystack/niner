@@ -165,28 +165,6 @@ func estimateUsageEvidence(usage *translator.OpenAIUsage, requestBody []byte, re
 	return evidence
 }
 
-// deriveUsageEvidence records where every token counter came from, and fills the
-// ones the provider left at zero from the request body or the response text.
-//
-// The distinction it exists for: a provider-reported count and a gateway guess
-// are different numbers, and an operator reading the usage page must be able to
-// tell them apart. A counter this fills is tagged estimated. A counter the
-// upstream reported — including an explicit zero, which is a reported number and
-// not an omission — keeps its reported source and is never overwritten.
-//
-// The numeric values are unchanged from the legacy behaviour, so cost, TPM, the
-// daily aggregate and every stored number stay identical; only the evidence is
-// new.
-func deriveUsageEvidence(usage *translator.OpenAIUsage, requestBody []byte, respContent string) usageEvidence {
-	evidence := estimateUsageEvidence(usage, requestBody, respContent)
-	// An explicitly reported zero is a reported number. estimateUsageEvidence
-	// leaves it at zero and tags it unknown, because a typed zero and an omitted
-	// field are indistinguishable there; a caller that knows the field was
-	// present upgrades it. Nothing here may turn a reported zero into an
-	// estimate — hasEstimatedUsageEvidence and the stored row both read it.
-	return evidence
-}
-
 // repairTrailingInput fills a usage's missing input count from the request-body
 // estimate, and reports whether it did.
 //

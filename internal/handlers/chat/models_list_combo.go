@@ -67,13 +67,9 @@ func isNonLLMComboSeat(seat string) bool {
 // capability block, mirroring upstream comboSeatCapabilities: the seat's
 // prefix is a UI alias, and the tables are keyed by provider id, so the alias
 // is mapped first.
-func (h *ChatHandler) comboSeatCapabilities(seat string, connMap ...map[string]*ModelInfo) providers.CapabilitiesDetail {
-	var cm map[string]*ModelInfo
-	if len(connMap) > 0 {
-		cm = connMap[0]
-	}
+func comboSeatCapabilities(seat string, info *ModelInfo) providers.CapabilitiesDetail {
 	providerID, modelID := "", seat
-	if info := h.resolveModelEntryGuarded(context.TODO(), seat, nil, cm); info != nil {
+	if info != nil {
 		providerID, modelID = info.Provider, info.Model
 	} else if slash := strings.IndexByte(seat, '/'); slash > 0 {
 		prefix := seat[:slash]
@@ -98,14 +94,10 @@ func (h *ChatHandler) comboSeatCapabilities(seat string, connMap ...map[string]*
 // A seat that is itself a combo name contributes its own leaves' result, and
 // cycles are cut: a name already on the walk contributes nothing, which bounds
 // a self-referencing combo (upstream's `visiting` set).
-func (h *ChatHandler) comboSeatLimits(index comboIndex, comboName string, settings *db.SettingsData, connMap ...map[string]*ModelInfo) (contextWindow, maxOutput int) {
-	var cm map[string]*ModelInfo
-	if len(connMap) > 0 {
-		cm = connMap[0]
-	}
+func comboSeatLimits(index comboIndex, comboName string, settings *db.SettingsData, capabilities func(string) providers.CapabilitiesDetail) (contextWindow, maxOutput int) {
 	visiting := make(map[string]bool, 4)
 	visiting[comboName] = true
-	minWindow, maxWindow, maxOut := h.comboSeatWindowRange(index, index[comboName], visiting, settings, cm)
+	minWindow, maxWindow, maxOut := comboSeatWindowRange(index, index[comboName], visiting, settings, capabilities)
 	cs := comboStrategyFor(settings, comboName)
 	return resolveComboContextWindow(cs.ContextWindowMode, cs.ContextWindow, minWindow, maxWindow), maxOut
 }
@@ -150,7 +142,7 @@ func comboStrategyFor(settings *db.SettingsData, comboName string) db.ComboStrat
 //
 // Cycles are cut: a name already on the walk contributes nothing, which bounds
 // a self-referencing combo (upstream's `visiting` set).
-func (h *ChatHandler) comboSeatWindowRange(index comboIndex, seats []string, visiting map[string]bool, settings *db.SettingsData, cm map[string]*ModelInfo) (minWindow, maxWindow, maxOutput int) {
+func comboSeatWindowRange(index comboIndex, seats []string, visiting map[string]bool, settings *db.SettingsData, capabilities func(string) providers.CapabilitiesDetail) (minWindow, maxWindow, maxOutput int) {
 	for _, seat := range seats {
 		if !strings.Contains(seat, "/") {
 			nested, ok := index[seat]
@@ -158,7 +150,7 @@ func (h *ChatHandler) comboSeatWindowRange(index comboIndex, seats []string, vis
 				continue
 			}
 			visiting[seat] = true
-			nestedMin, nestedMax, nestedOut := h.comboSeatWindowRange(index, nested, visiting, settings, cm)
+			nestedMin, nestedMax, nestedOut := comboSeatWindowRange(index, nested, visiting, settings, capabilities)
 			delete(visiting, seat)
 			ncs := comboStrategyFor(settings, seat)
 			effective := resolveComboContextWindow(ncs.ContextWindowMode, ncs.ContextWindow, nestedMin, nestedMax)
@@ -168,7 +160,7 @@ func (h *ChatHandler) comboSeatWindowRange(index comboIndex, seats []string, vis
 		if isNonLLMComboSeat(seat) {
 			continue
 		}
-		caps := h.comboSeatCapabilities(seat, cm)
+		caps := capabilities(seat)
 		minWindow, maxWindow, maxOutput = foldWindowRange(minWindow, maxWindow, maxOutput, caps.ContextWindow, providers.TrustedMaxOutput(caps.ContextWindow, caps.MaxOutput))
 	}
 	return minWindow, maxWindow, maxOutput
@@ -214,35 +206,63 @@ func publishedLLMCombo(combo *models.Combo) bool {
 // appendCombos lists combo names with the union of their leaf capabilities,
 // matching upstream aggregateComboCapabilities, plus the combo-wide token
 // limits upstream comboSeatLimits derives.
-func (h *ChatHandler) appendCombos(data []ModelInfoObject, seen map[string]bool, isDisabled func(provider, modelID string) bool, addedOnly bool) []ModelInfoObject {
-	if h.Repo == nil {
+func (h *ChatHandler) appendCombos(ctx context.Context, data []ModelInfoObject, seen map[string]bool, isDisabled func(provider, modelID string) bool, addedOnly bool, settings *db.SettingsData, conns []*models.ProviderConnection, combos []*models.Combo, aliases map[string]string) []ModelInfoObject {
+	if len(combos) == 0 {
 		return data
 	}
-	// One settings read for the whole page: the per-combo window mode lives in
-	// comboStrategies, and reading it per combo is an N+1 on the ledger.
-	settings, _ := h.Repo.GetSettings()
-	var connMap map[string]*ModelInfo
-	if conns, err := h.Repo.GetProviderConnections("", false); err == nil {
-		connMap = make(map[string]*ModelInfo, len(conns)*4)
-		for _, conn := range conns {
-			if conn == nil || conn.Provider == "" {
-				continue
-			}
-			info := &ModelInfo{Provider: conn.Provider, ConnectionID: conn.ID}
-			connMap[conn.ID] = info
-			if conn.Name != nil && *conn.Name != "" {
-				connMap[*conn.Name] = info
-				normName := strings.ToLower(strings.ReplaceAll(*conn.Name, " ", "-"))
-				connMap[normName] = info
-				connMap[strings.ToLower(*conn.Name)] = info
-			}
+	connMap := make(map[string]*ModelInfo, len(conns)*4)
+	firstActive := make(map[string]*models.ProviderConnection)
+	for _, conn := range conns {
+		if conn == nil || conn.Provider == "" {
+			continue
+		}
+		if conn.IsActive == 1 && firstActive[conn.Provider] == nil {
+			firstActive[conn.Provider] = conn
+		}
+		info := &ModelInfo{Provider: conn.Provider, ConnectionID: conn.ID}
+		connMap[conn.ID] = info
+		if conn.Name != nil && *conn.Name != "" {
+			connMap[*conn.Name] = info
+			normName := strings.ToLower(strings.ReplaceAll(*conn.Name, " ", "-"))
+			connMap[normName] = info
+			connMap[strings.ToLower(*conn.Name)] = info
 		}
 	}
-	combos, err := h.Repo.GetCombos()
-	if err != nil {
-		return data
-	}
 	index := loadComboIndex(combos)
+	// Weighted seats are accepted for nested combos by dispatch. Keep those
+	// available for expansion even when a listing's window range has no seats.
+	expansionSeats := make(map[string][]string, len(combos))
+	for _, combo := range combos {
+		if combo != nil {
+			seats, ok := index[combo.Name]
+			if !ok {
+				seats = comboSeatsForExpansion(combo)
+			}
+			expansionSeats[combo.Name] = seats
+		}
+	}
+	lookupCombo := func(name string) []string { return expansionSeats[name] }
+	lookupAlias := func(name string) string { return aliases[name] }
+	// The same leaf can contribute to several combos, including nested ones.
+	// Keep its resolution and static limits for this listing only.
+	resolved := make(map[string]*ModelInfo)
+	resolve := func(seat string) *ModelInfo {
+		if info, ok := resolved[seat]; ok {
+			return info
+		}
+		info := h.resolveModelEntryGuarded(ctx, seat, nil, connMap)
+		resolved[seat] = info
+		return info
+	}
+	seatCaps := make(map[string]providers.CapabilitiesDetail)
+	capabilities := func(seat string) providers.CapabilitiesDetail {
+		if caps, ok := seatCaps[seat]; ok {
+			return caps
+		}
+		caps := comboSeatCapabilities(seat, resolve(seat))
+		seatCaps[seat] = caps
+		return caps
+	}
 	for _, combo := range combos {
 		if !publishedLLMCombo(combo) || seen[combo.Name] {
 			continue
@@ -260,30 +280,30 @@ func (h *ChatHandler) appendCombos(data []ModelInfoObject, seen map[string]bool,
 			Object:  "model",
 			OwnedBy: "combo",
 		}
-		if caps, ok := h.aggregateComboCapabilitiesForListing(combo, connMap, !addedOnly); ok {
+		leaves := index[combo.Name]
+		flattened := expandComboModels(leaves, lookupCombo, lookupAlias, make(map[string]bool), 0)
+		capabilityLeaves := flattened
+		if len(capabilityLeaves) == 0 {
+			capabilityLeaves = leaves
+		}
+		if caps, ok := h.aggregateComboCapabilities(ctx, capabilityLeaves, resolve, firstActive, !addedOnly); ok {
 			entry.Capabilities = caps
 		}
 		// Upstream publishes the combo-wide limits at the top level too (any
 		// seat can serve the request, so the window is the smallest one in the
 		// tree). A combo with no LLM seat at all publishes neither key rather
 		// than a guess.
-		contextWindow, maxOutput := h.comboSeatLimits(index, combo.Name, settings, connMap)
+		contextWindow, maxOutput := comboSeatLimits(index, combo.Name, settings, capabilities)
 		entry.ContextLength = optionalTokenLimit(contextWindow)
 		entry.MaxCompletionTokens = optionalTokenLimit(maxOutput)
 
 		// Pricing: inherit from first leaf model
-		if combo.Models != "" {
-			var leaves []string
-			if err := json.Unmarshal([]byte(combo.Models), &leaves); err == nil && len(leaves) > 0 {
-				normalizeWebComboSeats(combo.Kind, leaves)
-				if flattened, err := h.flattenComboModels(context.TODO(), leaves); err == nil && len(flattened) > 0 {
-					first := flattened[0]
-					if info := h.resolveModelEntryGuarded(context.TODO(), first, nil, connMap); info != nil && info.Provider != "" && info.Model != "" {
-						entry.Pricing = pricing.BuildOpenRouterPricing(info.Provider, info.Model)
-					} else if slash := strings.Index(first, "/"); slash > 0 {
-						entry.Pricing = pricing.BuildOpenRouterPricing(first[:slash], first[slash+1:])
-					}
-				}
+		if len(flattened) > 0 {
+			first := flattened[0]
+			if info := resolve(first); info != nil && info.Provider != "" && info.Model != "" {
+				entry.Pricing = pricing.BuildOpenRouterPricing(info.Provider, info.Model)
+			} else if slash := strings.Index(first, "/"); slash > 0 {
+				entry.Pricing = pricing.BuildOpenRouterPricing(first[:slash], first[slash+1:])
 			}
 		}
 
@@ -292,40 +312,21 @@ func (h *ChatHandler) appendCombos(data []ModelInfoObject, seen map[string]bool,
 	return data
 }
 
-// aggregateComboCapabilities folds the leaf capabilities with upstream's
-// aggregateComboCapabilities rules (`some` for most booleans, `every` for
-// tools, first-leaf thinking fields, narrowest contextWindow, widest
-func (h *ChatHandler) aggregateComboCapabilities(combo *models.Combo, connMap ...map[string]*ModelInfo) (*providers.ComboCapabilities, bool) {
-	var cm map[string]*ModelInfo
-	if len(connMap) > 0 {
-		cm = connMap[0]
-	}
-	return h.aggregateComboCapabilitiesForListing(combo, cm, true)
-}
-
-func (h *ChatHandler) aggregateComboCapabilitiesForListing(combo *models.Combo, cm map[string]*ModelInfo, includeLive bool) (*providers.ComboCapabilities, bool) {
-	if combo == nil || combo.Models == "" {
-		return nil, false
-	}
-	var leaves []string
-	if err := json.Unmarshal([]byte(combo.Models), &leaves); err != nil || len(leaves) == 0 {
-		return nil, false
-	}
-	normalizeWebComboSeats(combo.Kind, leaves)
-	flattened, flatErr := h.flattenComboModels(context.TODO(), leaves)
-	if flatErr != nil {
-		flattened = leaves
-	}
-
-	caps := make([]providers.CapabilitiesDetail, 0, len(flattened))
-	for _, leaf := range flattened {
+// aggregateComboCapabilities combines the resolved capabilities of a combo's leaves.
+func (h *ChatHandler) aggregateComboCapabilities(ctx context.Context, leaves []string, resolve func(string) *ModelInfo, firstActive map[string]*models.ProviderConnection, includeLive bool) (*providers.ComboCapabilities, bool) {
+	caps := make([]providers.CapabilitiesDetail, 0, len(leaves))
+	for _, leaf := range leaves {
+		providerID, modelID := "", leaf
+		if info := resolve(leaf); info != nil {
+			providerID, modelID = info.Provider, info.Model
+		}
 		// Upstream aggregateComboCapabilities takes the provider's per-model
 		// capability block verbatim. A live catalog resolver may publish a
 		// whole block instead (kiro does: {thinking, agentic}), and then the
 		// static table is no longer what describes this model, so its limits
 		// must not be folded in as if they were known.
 		if includeLive {
-			if live, ok := h.liveCapabilityLeaf(leaf, cm); ok {
+			if live, ok := h.liveCapabilityLeaf(ctx, firstActive[providerID], providerID, modelID); ok {
 				caps = append(caps, providers.CapabilitiesDetail{
 					ThinkingCanDisable: true,
 					Reasoning:          live.Capabilities.Thinking,
@@ -334,10 +335,6 @@ func (h *ChatHandler) aggregateComboCapabilitiesForListing(combo *models.Combo, 
 				})
 				continue
 			}
-		}
-		providerID, modelID := "", leaf
-		if info := h.resolveModelEntryGuarded(context.TODO(), leaf, nil, cm); info != nil {
-			providerID, modelID = info.Provider, info.Model
 		}
 		caps = append(caps, providers.GetCapabilitiesDetailForModel(providerID, modelID))
 	}
@@ -352,29 +349,16 @@ func (h *ChatHandler) aggregateComboCapabilitiesForListing(combo *models.Combo, 
 // seat, when a live catalog resolver publishes one for it. The connection for
 // the seat's provider is resolved first because the live catalogs are
 // per-connection (kiro: whoami + model list, grok-cli: /models).
-func (h *ChatHandler) liveCapabilityLeaf(seat string, connMap ...map[string]*ModelInfo) (LiveModel, bool) {
-	if h.Repo == nil {
+func (h *ChatHandler) liveCapabilityLeaf(ctx context.Context, conn *models.ProviderConnection, provider, model string) (LiveModel, bool) {
+	if conn == nil {
 		return LiveModel{}, false
 	}
-	var cm map[string]*ModelInfo
-	if len(connMap) > 0 {
-		cm = connMap[0]
-	}
-	info := h.resolveModelEntryGuarded(context.TODO(), seat, nil, cm)
-	if info == nil {
-		return LiveModel{}, false
-	}
-	conns, err := h.Repo.GetProviderConnections(info.Provider, true)
-	if err != nil || len(conns) == 0 {
-		return LiveModel{}, false
-	}
-	conn := conns[0]
 	var connData shared.ConnectionData
 	if conn.Data != "" {
 		_ = json.Unmarshal([]byte(conn.Data), &connData)
 	}
-	for _, live := range h.resolveLiveCatalog(context.Background(), conn, &connData, info.Provider) {
-		if live.Capabilities != nil && live.ID == info.Model {
+	for _, live := range h.resolveLiveCatalog(ctx, conn, &connData, provider) {
+		if live.Capabilities != nil && live.ID == model {
 			return live, true
 		}
 	}

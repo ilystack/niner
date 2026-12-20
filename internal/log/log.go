@@ -202,6 +202,7 @@ var (
 	}
 	colorReset   = "\033[0m"
 	colorEnabled bool
+	emojiEnabled bool
 )
 
 // String returns the canonical lowercase level name ("debug", "info", "warn",
@@ -216,6 +217,7 @@ func (l Level) String() string {
 }
 
 func init() {
+	log.SetFlags(0)
 	currentLevel = LevelInfo
 	if lvl := os.Getenv("LOG_LEVEL"); lvl != "" {
 		if l, ok := levelNames[strings.ToLower(lvl)]; ok {
@@ -228,8 +230,32 @@ func init() {
 	}
 
 	if fi, _ := os.Stdout.Stat(); fi != nil && (fi.Mode()&os.ModeCharDevice) != 0 {
-		colorEnabled = os.Getenv("NO_COLOR") == "" && !isJSONFormat
+		rich := os.Getenv("NO_COLOR") == "" && !isJSONFormat
+		colorEnabled = rich
+		emojiEnabled = rich
 	}
+}
+
+// ColorEnabled reports whether ANSI colors are enabled for text logs.
+func ColorEnabled() bool {
+	levelMu.RLock()
+	defer levelMu.RUnlock()
+	return colorEnabled
+}
+
+// EmojiEnabled reports whether emoji markers are enabled for text logs.
+func EmojiEnabled() bool {
+	levelMu.RLock()
+	defer levelMu.RUnlock()
+	return emojiEnabled
+}
+
+// SetRichOutput overrides color and emoji output (used in tests).
+func SetRichOutput(enable bool) {
+	levelMu.Lock()
+	defer levelMu.Unlock()
+	colorEnabled = enable && !isJSONFormat
+	emojiEnabled = enable && !isJSONFormat
 }
 
 // SetLevel changes the log level at runtime.
@@ -399,13 +425,20 @@ func output(l Level, tag, msg string, kv ...any) {
 	}
 
 	prefix := levelPrefix[l]
+	stamp := time.Now().Format("15:04:05")
+	levelMu.RLock()
+	useColor := colorEnabled
+	levelMu.RUnlock()
 	var b strings.Builder
-	b.Grow(len(prefix) + len(tag) + len(msg) + 80)
-	if colorEnabled {
+	b.Grow(12 + len(prefix) + len(tag) + len(msg) + 80)
+	b.WriteByte('[')
+	b.WriteString(stamp)
+	b.WriteString("] ")
+	if useColor {
 		b.WriteString(levelColor[l])
 	}
 	b.WriteString(prefix)
-	if colorEnabled {
+	if useColor {
 		b.WriteString(colorReset)
 	}
 	b.WriteString(" [")
@@ -426,6 +459,13 @@ func output(l Level, tag, msg string, kv ...any) {
 	}
 
 	line := b.String()
+	captureConsole(l, line)
+	log.Println(line)
+}
+
+// emitRaw writes an already-formatted human line to the console buffer and
+// standard logger (bypassing key=value rendering).
+func emitRaw(l Level, line string) {
 	captureConsole(l, line)
 	log.Println(line)
 }

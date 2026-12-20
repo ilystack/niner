@@ -89,7 +89,12 @@ func (r *Repo) GetComboByIdForRequest(ctx context.Context, id string) (*models.C
 
 // GetCombos retrieves all combos from the database.
 func (r *Repo) GetCombos() ([]*models.Combo, error) {
-	rows, err := r.db.Query("SELECT " + comboColumns + " FROM combos ORDER BY createdAt ASC")
+	return r.GetCombosForRequest(context.Background())
+}
+
+// GetCombosForRequest reuses the settings snapshot when the caller already has one.
+func (r *Repo) GetCombosForRequest(ctx context.Context) ([]*models.Combo, error) {
+	rows, err := r.db.QueryContext(ctx, "SELECT "+comboColumns+" FROM combos ORDER BY createdAt ASC")
 	if err != nil {
 		return nil, err
 	}
@@ -111,7 +116,7 @@ func (r *Repo) GetCombos() ([]*models.Combo, error) {
 	}
 	rows.Close()
 
-	settings, _ := r.GetSettings()
+	settings := r.SettingsSharedForRequest(ctx)
 
 	// Strategy resolution runs after the rows are closed so the nested settings
 	// read can never hold two pooled connections at once.

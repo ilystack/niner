@@ -75,7 +75,7 @@ func (h *ChatHandler) comboFallbackCombos(ctx context.Context, comboName string)
 		return nil
 	}
 	cfg, ok := settings.ComboStrategies[comboName]
-	log.Info("combo", "comboFallbackCombos check", "comboName", comboName, "ok", ok, "fallbackCombos", cfg.FallbackCombos)
+	log.Debug("combo", "comboFallbackCombos check", "comboName", comboName, "ok", ok, "fallbackCombos", cfg.FallbackCombos)
 	if !ok {
 		return nil
 	}

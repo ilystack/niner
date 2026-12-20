@@ -815,6 +815,8 @@ func (h *ChatHandler) tryForwardWithConnection(f forwardRequestParams) error {
 	// can see how much of the window this turn used.
 	injectContextHeaders(w, resolveContextBudget(ctx, provider, model, pipedBody))
 
+	logChatStart(ctx, requestedName, provider, model, isStream, pipedBody, thinkingIntent, f.ConnName, f.ConnEmail, connectionID)
+
 	// The cch is signed over the final body once every other shaping pass has
 	// run — token savers, tool fitting and prefetch all reshape the body, and
 	// a hash over an earlier shape would not match what the API sees
@@ -1116,6 +1118,7 @@ func (h *ChatHandler) tryForwardWithConnection(f forwardRequestParams) error {
 	} else if errors.As(fwdErr, &zc) {
 		statusCode = http.StatusOK
 	}
+	logChatError(ctx, statusCode, provider, model, time.Since(start), fwdErr)
 	identity := h.connIdentityKVOr(f, connectionID)
 	// Every failure line below carries the egress: a 401/429 from a provider
 	// that rate-limits by IP is only diagnosable if the log says whether the
@@ -1167,7 +1170,7 @@ func (h *ChatHandler) tryForwardWithConnection(f forwardRequestParams) error {
 	)
 	metrics.ResponseBuf.Reset()
 	if isClientCanceled(ctx, fwdErr) {
-		log.Info("fallback", "client canceled request", append([]any{
+		log.Debug("fallback", "client canceled request", append([]any{
 			"provider", provider, "model", model,
 		}, identity...)...)
 	} else if projectProbeCached(connectionID) {
@@ -1175,12 +1178,12 @@ func (h *ChatHandler) tryForwardWithConnection(f forwardRequestParams) error {
 			"provider", provider, "model", model, "error", fwdErr,
 		}, identity...)...)
 	} else if errors.As(fwdErr, &zc) {
-		log.Warn("fallback", "upstream returned zero usable content", append([]any{
+		log.Debug("fallback", "upstream returned zero usable content", append([]any{
 			"provider", provider, "model", model,
 			"status", statusCode,
 		}, identity...)...)
 	} else {
-		log.Warn("fallback", "upstream failed", append([]any{
+		log.Debug("fallback", "upstream failed", append([]any{
 			"provider", provider, "model", model,
 			"status", statusCode, "error", fwdErr,
 		}, identity...)...)

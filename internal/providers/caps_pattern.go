@@ -251,3 +251,25 @@ func matchPattern(pattern, s string) bool {
 	}
 	return matched
 }
+
+// lookupPatternCapabilityLimits returns token limits from the existing
+// patternCapabilities table without applying any fabricated default.
+func lookupPatternCapabilityLimits(model string) (contextWindow, maxOutput int, pattern string) {
+	baseModel := model
+	if _, after, found := strings.CutLast(model, "/"); found {
+		baseModel = after
+	}
+	lowerBase, lowerFull := strings.ToLower(baseModel), strings.ToLower(model)
+	for i := range patternCapabilities {
+		p := &patternCapabilities[i]
+		if !fragsMatch(p, lowerBase) && !fragsMatch(p, lowerFull) {
+			continue
+		}
+		if matchPattern(p.pattern, baseModel) || matchPattern(p.pattern, model) {
+			if p.caps.ContextWindow > 0 || p.caps.MaxOutput > 0 {
+				return p.caps.ContextWindow, p.caps.MaxOutput, p.pattern
+			}
+		}
+	}
+	return 0, 0, ""
+}

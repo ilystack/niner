@@ -23,9 +23,7 @@ type mediaEndpoint struct {
 	body map[string]any
 }
 
-// mediaEndpoints covers the ten entrypoints the media lane owns. Images, TTS,
-// STT, video, search, scrape and fetch all funnel through forwardMediaRequest;
-// embeddings and systemone dispatch on their own.
+// mediaEndpoints covers the registered media inference routes.
 var mediaEndpoints = []mediaEndpoint{
 	{name: "embeddings", path: "/v1/embeddings", body: map[string]any{"model": "denied-model", "input": "hi"}},
 	{name: "images", path: "/v1/images/generations", body: map[string]any{"model": "denied-model", "prompt": "a cat"}},
@@ -35,8 +33,6 @@ var mediaEndpoints = []mediaEndpoint{
 	{name: "video generations", path: "/v1/videos/generations", body: map[string]any{"model": "denied-model", "prompt": "a cat"}},
 	{name: "video edits", path: "/v1/videos/edits", body: map[string]any{"model": "denied-model", "prompt": "a cat"}},
 	{name: "video extensions", path: "/v1/videos/extensions", body: map[string]any{"model": "denied-model", "prompt": "a cat"}},
-	{name: "search", path: "/v1/search", body: map[string]any{"model": "denied-model", "query": "hi"}},
-	{name: "scrape", path: "/v1/scrape", body: map[string]any{"model": "denied-model", "url": "https://example.com"}},
 }
 
 // restrictTestKey narrows the suite's key to an allowlist that matches nothing

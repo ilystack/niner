@@ -5,6 +5,8 @@
 // cover. This module turns the Go map literal into the same shape the endpoint
 // emits, so the assertions run against what the server really sends.
 
+export const providerRegistryURL = new URL('../../../internal/providers/provider_registry.go', import.meta.url)
+
 export interface ProviderCatalogItem {
   id: string
   name: string

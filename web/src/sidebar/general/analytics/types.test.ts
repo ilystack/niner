@@ -1,8 +1,7 @@
 import { beforeAll, describe, expect, it } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { __setProviderCatalogForTest } from '../../../lib/providers'
-import { parseProviderRegistry } from '../../../lib/providers.registry-test.ts'
+import { parseProviderRegistry, providerRegistryURL } from '../../../lib/providers.registry-test.ts'
 import {
   cachedTokensFor,
   calculateTPS,
@@ -16,9 +15,7 @@ import {
   type RequestDetailItem,
 } from './types'
 
-const registryItems = parseProviderRegistry(
-  readFileSync(resolve(import.meta.dirname, '../../../../internal/providers/provider_registry.go'), 'utf8'),
-)
+const registryItems = parseProviderRegistry(readFileSync(providerRegistryURL, 'utf8'))
 
 beforeAll(() => {
   __setProviderCatalogForTest(registryItems)

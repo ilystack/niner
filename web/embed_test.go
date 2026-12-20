@@ -48,18 +48,11 @@ func TestHandler_PWAAssets(t *testing.T) {
 			expectedHeaderPart: "/",
 		},
 		{
-			name:               "serves icon-192.png",
-			targetPath:         "/icons/icon-192.png",
+			name:               "serves the manifest icon",
+			targetPath:         "/icons/logo.webp",
 			expectedStatus:     http.StatusOK,
 			expectedHeaderKey:  "Content-Type",
-			expectedHeaderPart: "image/png",
-		},
-		{
-			name:               "serves icon-512.png",
-			targetPath:         "/icons/icon-512.png",
-			expectedStatus:     http.StatusOK,
-			expectedHeaderKey:  "Content-Type",
-			expectedHeaderPart: "image/png",
+			expectedHeaderPart: "image/webp",
 		},
 		{
 			name:               "serves kenari.png",

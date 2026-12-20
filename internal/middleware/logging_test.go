@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"niner/proxy/internal/log"
 )
 
 func TestIsQuietPath(t *testing.T) {
@@ -18,9 +20,18 @@ func TestIsQuietPath(t *testing.T) {
 		"/api/provider-nodes",
 		"/api/usage/stats",
 		"/api/usage/stream",
+		"/api/models/alias",
+		"/api/models/meta",
+		"/api/keys",
+		"/api/combos",
 		"/usage/stream",
 		"/health",
+		"/healthz",
+		"/ready",
 		"/api/tunnel/status",
+		"/chat/completions",
+		"/messages",
+		"/responses",
 	}
 
 	for _, p := range quietPaths {
@@ -30,17 +41,33 @@ func TestIsQuietPath(t *testing.T) {
 	}
 
 	nonQuietPaths := []string{
-		"/v1/chat/completions",
-		"/chat/completions",
-		"/v1/messages",
 		"/v1/models",
-		"/api/keys",
-		"/api/combos",
+		"/models",
 	}
 
 	for _, p := range nonQuietPaths {
 		if isQuietPath(p) {
 			t.Errorf("expected %s NOT to be quiet path, got true", p)
+		}
+	}
+}
+
+func TestRequestLogger_DashboardPollingStaysDebug(t *testing.T) {
+	prev := log.GetLevel()
+	log.SetLevel(log.LevelInfo)
+	defer log.SetLevel(prev)
+	log.ClearConsoleLogs()
+	defer log.ClearConsoleLogs()
+
+	h := RequestLogger(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	for _, p := range []string{"/api/models/alias", "/api/settings", "/health"} {
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, p, nil))
+	}
+	for _, entry := range log.ConsoleEntries() {
+		if entry.Level >= log.LevelInfo {
+			t.Errorf("dashboard/health polling leaked at %s: %q", entry.Level, entry.Line)
 		}
 	}
 }

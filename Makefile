@@ -25,16 +25,6 @@ endif
 # `docker compose up` without this env var set would build with an empty
 # GO_VERSION, so the `docker` target exports it itself.
 GO_VERSION ?= $(strip $(shell bash scripts/go-version.sh 2>/dev/null))
-# STABLE_VERSION is the release the documentation describes, which is not the
-# same thing as the build being developed. VERSION carries the experimental line
-# (1.9.15-exp.16); version.json carries the release `niner update`
-# advertises, which for that build is still the last stable one. The wiki is
-# built from this, so its footer and its "new" badges answer "which release do
-# these docs describe?" rather than "which binary was compiled?".
-STABLE_VERSION ?= $(strip $(shell cat version.json 2>/dev/null | grep -o '"latestVersion": *"[^"]*"' | cut -d'"' -f4))
-ifeq ($(STABLE_VERSION),)
-STABLE_VERSION := $(VERSION)
-endif
 # On Windows (cmd.exe), invoking `./$(BINARY_NAME)` fails with "'.' is not recognized".
 # On macOS/Linux, `.` is not on PATH, so a bare command fails with "command not found".
 ifeq ($(findstring Windows_NT,$(OS)),Windows_NT)
@@ -72,7 +62,7 @@ GOAMD64 ?= v1
 export CGO_ENABLED
 export GOAMD64
 
-.PHONY: build run dev version update test test-short test-live test-integration vet vet-integration bench bench-go cross cross-check dep-check mitm-enable mitm-disable mitm-status docker docker-build clean help web-build web-dev changelog-merge audit-file-size
+.PHONY: build run dev version update release test test-short test-live test-integration vet vet-integration bench cross cross-check dep-check mitm-enable mitm-disable mitm-status docker docker-build clean help web-build web-dev audit-file-size
 
 ## web-build — build frontend static assets (Svelte/Vite) into web/dist
 #
@@ -141,29 +131,7 @@ version: build
 update: build
 	$(BINARY) update
 
-# changelog-merge — fold the pending .changes/ fragments into CHANGELOG.md
-#
-# Release-time only. CHANGELOG.md is written by exactly this step and by nothing
-# else, which is the whole point: while every PR edited the top of
-# `## [Unreleased]`, any two PRs landing in the same window collided there, and
-# GitHub's web merge ignores .gitattributes merge drivers so no setting could
-# have merged them. A per-PR fragment is a unique file and cannot collide.
-#
-# Run it once per release, after `scripts/bump-version.sh` has established the
-# tag. TAG is required — without it the fragments would be filed under a heading
-# release.yml's awk cannot find, and the release page would fall back to raw
-# commit subjects.
-## changelog-merge — file .changes/ fragments into CHANGELOG.md under TAG
-changelog-merge:
-	@test -n "$(TAG)" || { echo "TAG is required: make changelog-merge TAG=v1.9.11"; exit 1; }
-	go run ./cmd/changelog-merge --tag $(TAG)
-
-# release is the whole manual flow in one command: bump-version.sh folds the
-# version into VERSION/updater.go (+ version.json for stable), changelog-merge
-# files the pending fragments, then it commits "chore: bump to <ver>", tags and
-# pushes. release.yml validates tag ↔ VERSION on the pushed tag, so pushing the
-# tag last (which release.sh does) is what keeps the gate green.
-## release — one-command release: bump + changelog + commit + tag + push (VER=required)
+## release — bump version, commit, tag, and push (VER required)
 release:
 	@test -n "$(VER)" || { echo "VER is required: make release VER=1.9.16-exp.3"; exit 1; }
 	./scripts/release.sh $(VER)
@@ -224,13 +192,9 @@ vet-integration: web-build
 vet:
 	go vet ./...
 
-## bench — run bash comparison benchmark
+## bench — run the CLI benchmark against the local gateway
 bench: build
-	bash benchmark/run_comparison.sh
-
-## bench-go — run native Go high-throughput benchmark
-bench-go:
-	go run ./benchmark/runner.go
+	$(BINARY) bench
 
 ## cross — cross-compile Linux/macOS/Windows release binaries
 #
@@ -318,7 +282,7 @@ cross: web-build
 # This is the portability gate of §4.F condition 1: the guarantee is per
 # package, not per binary. `make cross` links only ./cmd/niner/, so a
 # package the release binary does not import (cmd/niner-tray, internal/tray,
-# internal/dbtest, tools/sitegen, ...) is never compiled for a foreign target
+# internal/dbtest, ...) is never compiled for a foreign target
 # by it. `go build -o /dev/null ./...` compiles every package in the module for
 # that target and fails on the first one that does not compile.
 #
@@ -419,23 +383,9 @@ docker-build:
 	docker build --build-arg GO_VERSION=$(GO_VERSION) -t $(BINARY_NAME) .
 
 
-## wiki-build — generate the project page + wiki into _site/
-## Two versions are passed on purpose. -version is the build being developed
-## (VERSION, an experimental line such as 1.9.15-exp.16); -stable-version is the
-## release the docs describe, read from version.json — the manifest `niner
-## update` advertises, which for an experimental build is still the last stable
-## one. Rendering the build instead told readers the docs described a release
-## nobody had. The release workflow requires the two to differ.
-wiki-build:
-	go run ./tools/sitegen -out _site -version "$(VERSION)" -stable-version "$(STABLE_VERSION)"
-	@echo "Site written to _site/ — serve with: cd _site && python -m http.server 8000"
-
-## wiki-serve — generate and serve the site locally on :8000
-wiki-serve: wiki-build
-	cd _site && python -m http.server 8000
 ## audit-file-size — report code files above THRESHOLD LOC (non-blocking review signal)
 audit-file-size:
-	@python3 scripts/audit-file-size.py --threshold $(or $(THRESHOLD),500) --exemptions .github/file-size-exemptions.txt
+	@python3 scripts/audit-file-size.py --threshold $(or $(THRESHOLD),500)
 
 ## clean — remove build artifacts
 clean:

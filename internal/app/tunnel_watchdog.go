@@ -50,5 +50,5 @@ func startTunnelWatchdog(ctx context.Context, repo *db.Repo) {
 		tunnel.LocalPortAlive,
 	)
 	watchdog.Start(ctx)
-	log.Info("tunnel", "watchdog started")
+	log.Debug("tunnel", "watchdog started")
 }

@@ -8,7 +8,7 @@ set -euo pipefail
 #   ./scripts/release.sh --dry-run 1.9.16-exp.3
 #   ./scripts/release.sh --yes 1.9.16
 #
-# Steps: bump-version.sh → changelog-merge (when fragments exist) → commit
+# Steps: bump-version.sh → commit
 # "chore: bump to <ver>" → tag v<ver> → push branch, then the tag. The tag is
 # pushed last so release.yml only starts once the commit carrying VERSION is up.
 #
@@ -61,8 +61,7 @@ if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
   exit 1
 fi
 
-# Only tracked-file changes block a release: pending .changes/ fragments and
-# scratch work are untracked by design, and fragments are consumed here.
+# Only tracked-file changes block a release.
 if ! git diff --quiet || ! git diff --cached --quiet; then
   echo "ERROR: you have uncommitted changes to tracked files:" >&2
   git status --porcelain | grep -v '^??' >&2 || true
@@ -78,15 +77,6 @@ if [[ "$VER" == *-* ]]; then
   CHANNEL="experimental"
 fi
 
-has_pending_fragments() {
-  local f
-  for f in .changes/*.md; do
-    [ -e "$f" ] || return 1
-    [ "$(basename "$f")" != "README.md" ] && return 0
-  done
-  return 1
-}
-
 echo "Release plan:"
 echo "  version:  $VER ($CHANNEL channel)"
 echo "  tag:      $TAG"
@@ -97,7 +87,6 @@ if [ "$IS_PRERELEASE" = true ]; then
 else
   echo "  files:    VERSION, version.json, internal/updater/updater.go"
 fi
-echo "  changelog: $(has_pending_fragments && echo 'fold pending fragments' || echo 'no pending fragments, skipped')"
 echo "  commit:    chore: bump to $VER"
 echo "  push:      origin $BRANCH, then $TAG (triggers release.yml)"
 echo ""
@@ -125,22 +114,14 @@ fi
 #    bump-version.sh owns the sed/BSD-sed quirks and the prerelease guard.
 ./scripts/bump-version.sh "$VER"
 
-# 2. Changelog: fold pending fragments under "## [$TAG]". Skipped when there is
-#    nothing to fold — release.yml falls back to [Unreleased] or git log.
-if has_pending_fragments; then
-  make changelog-merge TAG="$TAG"
-else
-  echo "No pending .changes/ fragments — skipping changelog-merge."
-fi
-
-# 3. Commit exactly the release files. -A so cleared fragments stage as deletions.
-git add -A -- VERSION version.json internal/updater/updater.go CHANGELOG.md .changes/ scripts/release.sh
+# 2. Commit the version files.
+git add -- VERSION version.json internal/updater/updater.go
 git commit -m "chore: bump to $VER"
 
-# 4. Tag.
+# 3. Tag.
 git tag "$TAG"
 
-# 5. Push — branch first, tag last, so the workflow never sees the tag before
+# 4. Push — branch first, tag last, so the workflow never sees the tag before
 #    the commit that carries the matching VERSION.
 if [ "$ASSUME_YES" = false ]; then
   read -r -p "Push $BRANCH and $TAG to origin? [y/N] " REPLY || REPLY=""

@@ -418,7 +418,7 @@ func (h *ChatHandler) handleComboFallbackWithVisited(ctx context.Context, cw *co
 
 				if fwdErr != nil {
 					if timeoutGate != nil && timeoutGate.timedOut() && ctx.Err() == nil {
-						log.Warn("combo", "model response timeout, falling back to next model", "provider", modelInfo.Provider, "model", modelInfo.Model)
+						logChatFallback(ctx, modelInfo.Provider, modelInfo.Model, 0, "response timeout", nextComboEntry(models, i))
 						lastErr = comboTimeoutError()
 						break
 					}
@@ -429,8 +429,7 @@ func (h *ChatHandler) handleComboFallbackWithVisited(ctx context.Context, cw *co
 						// reversible. Park the sick account for the quota
 						// cooldown and rotate to the next combo member
 						// instead of stopping the chain.
-						log.Warn("combo", "pre-output billing-quota error, rotating to next member",
-							"provider", modelInfo.Provider, "model", modelInfo.Model, "conn", connID)
+						logChatFallback(ctx, modelInfo.Provider, modelInfo.Model, http.StatusTooManyRequests, "quota exhausted", nextComboEntry(models, i))
 						code := "insufficient_quota"
 						var quotaErr *internalproxy.PreOutputQuotaError
 						if errors.As(fwdErr, &quotaErr) && quotaErr.Code != "" {
@@ -470,7 +469,7 @@ func (h *ChatHandler) handleComboFallbackWithVisited(ctx context.Context, cw *co
 						break
 					}
 					if errors.Is(fwdErr, internalproxy.ErrStreamingZeroContent) {
-						log.Warn("combo", "streaming zero content, falling back to next model", "provider", modelInfo.Provider, "model", modelInfo.Model)
+						logChatFallback(ctx, modelInfo.Provider, modelInfo.Model, http.StatusOK, "empty stream", nextComboEntry(models, i))
 						lastErr = &upstreamError{StatusCode: http.StatusOK, Body: []byte(`{"error":{"message":"streaming zero content"}}`)}
 						break
 					}
@@ -567,8 +566,7 @@ func (h *ChatHandler) handleComboFallbackWithVisited(ctx context.Context, cw *co
 						// it down would take a healthy connection out of the
 						// rotation.
 						if providers.IsModelFitError(ue.StatusCode, ue.Body) {
-							log.Info("combo", "model too small for request, next member",
-								"provider", modelInfo.Provider, "model", modelInfo.Model)
+							logChatFallback(ctx, modelInfo.Provider, modelInfo.Model, ue.StatusCode, "context too small", nextComboEntry(models, i))
 							retry.note(ue)
 							lastErr = ue
 							break
@@ -580,15 +578,13 @@ func (h *ChatHandler) handleComboFallbackWithVisited(ctx context.Context, cw *co
 						// error — it is the only one that names what to change.
 						if isRequestScopedComboError(ue) {
 							noteRequestScoped(&firstRequestScoped, ue)
-							log.Info("combo", "request-scoped rejection, next member",
-								"status", ue.StatusCode, "provider", modelInfo.Provider, "model", modelInfo.Model)
+							logChatFallback(ctx, modelInfo.Provider, modelInfo.Model, ue.StatusCode, "request rejected", nextComboEntry(models, i))
 							retry.note(ue)
 							lastErr = ue
 							break
 						}
 						if isModelBreakerRefusal(ue) {
-							log.Warn("combo", "model breaker refused, advancing to next member",
-								"provider", modelInfo.Provider, "model", modelInfo.Model, "conn", connID)
+							logChatFallback(ctx, modelInfo.Provider, modelInfo.Model, ue.StatusCode, "breaker open", nextComboEntry(models, i))
 							retry.note(ue)
 							lastErr = ue
 							break
@@ -600,10 +596,10 @@ func (h *ChatHandler) handleComboFallbackWithVisited(ctx context.Context, cw *co
 								// rotation so a sibling member on the same
 								// provider can serve the turn; `tried` still
 								// stops this entry from re-dialing it.
-								log.Info("combo", "gateway fault, next member keeps the account",
-									"status", ue.StatusCode, "provider", modelInfo.Provider, "conn", connID)
+								logChatFallback(ctx, modelInfo.Provider, modelInfo.Model, ue.StatusCode, "gateway fault", nextComboEntry(models, i))
 							} else {
 								h.comboLockRetryable(ctx, &excludeIDs, connID, modelInfo.Provider, modelInfo.Model, ue)
+								logChatFallback(ctx, modelInfo.Provider, modelInfo.Model, ue.StatusCode, "retryable error", nextComboEntry(models, i))
 							}
 						}
 						retry.note(ue)
@@ -688,7 +684,7 @@ func (h *ChatHandler) handleComboFallbackWithVisited(ctx context.Context, cw *co
 					continue
 				}
 				combo, err := h.Repo.GetComboByNameForRequest(ctx, fbComboName)
-				log.Info("combo", "trying fallback combo repo result", "fbComboName", fbComboName, "err", err, "comboNil", combo == nil)
+				log.Debug("combo", "trying fallback combo repo result", "fbComboName", fbComboName, "err", err, "comboNil", combo == nil)
 				if err != nil || combo == nil || combo.Models == "" {
 					continue
 				}

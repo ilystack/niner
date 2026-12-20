@@ -20,6 +20,7 @@ import (
 	"niner/proxy/internal/handlers/dashboard"
 	"niner/proxy/internal/headroom"
 	"niner/proxy/internal/healthz"
+	proxylog "niner/proxy/internal/log"
 	"niner/proxy/internal/minimaxcheckin"
 	"niner/proxy/internal/providers"
 	"niner/proxy/internal/proxy/executor"
@@ -116,7 +117,7 @@ func ProvideServer(p ServerParams) *http.Server {
 				}
 			}
 			updater.StartBackgroundCheck(shutdown.Context(), autoUpdate)
-			log.Printf("[config] installation=%s auto-update enabled=%v", updater.CurrentInstallation().Method, updater.IsAutoUpdateEnabled())
+			proxylog.Debug("config", "installation", "method", updater.CurrentInstallation().Method, "autoUpdate", updater.IsAutoUpdateEnabled())
 
 			catalogPath := filepath.Join(filepath.Dir(p.Config.DatabasePath), "model-catalog.json")
 			providers.StartBackgroundCatalogSync(shutdown.Context(), nil, catalogPath)
@@ -177,16 +178,13 @@ func ProvideServer(p ServerParams) *http.Server {
 			// at boot so a daily restart still keeps one per day.
 			dashboard.StartAutoBackupLoop(shutdown.Context(), p.Repo)
 
-			log.Printf("niner Proxy (%s) starting on port %d", updater.CurrentVersion, p.Config.Port)
-
 			go func() {
 				if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 					log.Fatalf("Server failed: %v", err)
 				}
 			}()
 
-			fmt.Fprintf(os.Stdout, "\n  🚀 niner Proxy (%s) on %s\n\n", updater.CurrentVersion, addr)
-			log.Printf("Server is ready to handle requests at %s", addr)
+			proxylog.LogBootSummary(bootSummary(p.Repo, updater.CurrentVersion, addr))
 			return nil
 		},
 		OnStop: func(ctx context.Context) error {
@@ -234,6 +232,38 @@ func ProvideServer(p ServerParams) *http.Server {
 	return server
 }
 
+// bootSummary collects the concise startup snapshot without printing secrets.
+func bootSummary(repo *db.Repo, version, addr string) proxylog.BootSummaryEvent {
+	ev := proxylog.BootSummaryEvent{
+		Time:    time.Now(),
+		Version: version,
+		Addr:    addr,
+	}
+	if repo != nil {
+		if conns, err := repo.GetProviderConnections("", true); err == nil {
+			seen := make(map[string]bool, len(conns))
+			for _, c := range conns {
+				if c != nil && c.Provider != "" {
+					seen[c.Provider] = true
+				}
+			}
+			ev.Connections = len(conns)
+			ev.Providers = len(seen)
+		}
+		if v := repo.Vault(); v != nil {
+			ev.VaultOn = v.Enabled()
+		}
+	}
+	if last := providers.GetCatalogState().LastSync; last != "" {
+		if t, err := time.Parse(time.RFC3339, last); err == nil {
+			ev.CatalogSync = t.Local().Format("2006-01-02 15:04")
+		} else {
+			ev.CatalogSync = last
+		}
+	}
+	return ev
+}
+
 // startAutoPingScheduler starts the quota auto-ping loop.
 //
 // The loop ticks once a minute and pings the connections whose anchored slot
@@ -265,7 +295,7 @@ func startAutoPingScheduler(ctx context.Context, repo *db.Repo, chatH *chat.Chat
 	sched.Reactive = dashboard.NewDashboardReactiveDeps(chatH)
 
 	go sched.Run(ctx)
-	log.Println("[autoping] scheduler started")
+	proxylog.Debug("autoping", "scheduler started")
 }
 
 // startUptimeHeartbeat starts the Uptime Kuma push loop.
@@ -309,7 +339,7 @@ func startUptimeHeartbeat(ctx context.Context, repo *db.Repo) {
 		},
 	)
 	go loop.Run(ctx)
-	log.Println("[uptime] heartbeat loop started")
+	proxylog.Debug("uptime", "heartbeat loop started")
 }
 
 // startQoderCheckin claims Qoder's daily credits on a 30-minute loop. The

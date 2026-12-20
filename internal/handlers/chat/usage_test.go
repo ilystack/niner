@@ -102,6 +102,14 @@ func TestParseDailyDataPure(t *testing.T) {
 	}
 }
 
+func extractRequestMessages(body []byte) []loggedMessage {
+	var req translator.OpenAIRequest
+	if err := json.Unmarshal(body, &req); err != nil {
+		return nil
+	}
+	return extractMessagesForLogging(req.Messages)
+}
+
 func TestExtractRequestMessages(t *testing.T) {
 	t.Run("valid messages", func(t *testing.T) {
 		body := buildRequestBody([]translator.OpenAIMessage{

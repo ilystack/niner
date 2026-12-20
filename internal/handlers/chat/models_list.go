@@ -2,6 +2,7 @@ package chat
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 
@@ -45,10 +46,9 @@ type ModelInfoObject struct {
 // connection, with the static catalog dump only when the connections table
 // itself is empty (and unconditionally in modeListCatalog).
 func (h *ChatHandler) buildModelsListResult(ctx context.Context, mode ModelsListMode) ModelsListResult {
-	var allConns []*models.ProviderConnection
-	if h.Repo != nil {
-		allConns, _ = h.Repo.GetProviderConnections("", false)
-	}
+	ctx = db.WithRequestConnections(withRequestSettingsHolder(ctx))
+	allConns := h.allConnections()
+	combos := h.modelsListCombos(ctx)
 
 	// Connections is the number of distinct providers with an active
 	// connection, counted from the connection rows directly: `usable` also
@@ -70,7 +70,7 @@ func (h *ChatHandler) buildModelsListResult(ctx context.Context, mode ModelsList
 	activeConns := activeConnections(allConns)
 	if mode == modeListDefault {
 		mode = modeListAll
-		if len(allConns) > 0 && h.hasAddedModels() {
+		if len(allConns) > 0 && (slices.ContainsFunc(combos, publishedLLMCombo) || len(h.customModelsByProvider()) > 0) {
 			mode = modeListAdded
 		}
 	}
@@ -79,22 +79,23 @@ func (h *ChatHandler) buildModelsListResult(ctx context.Context, mode ModelsList
 		usable = h.connectedProviderIDs(allConns)
 	}
 
-	data := h.buildModelsListForMode(ctx, mode, allConns, activeConns, usable)
+	data := h.buildModelsListForMode(ctx, mode, allConns, activeConns, usable, combos)
 	return ModelsListResult{Models: data, Mode: modelsListModeString(mode), Connections: activeCount}
 }
 
-func (h *ChatHandler) hasAddedModels() bool {
-	if len(h.customModelsByProvider()) > 0 {
-		return true
+func (h *ChatHandler) modelsListCombos(ctx context.Context) []*models.Combo {
+	if h.Repo == nil {
+		return nil
 	}
-	combos, _ := h.Repo.GetCombos()
-	return slices.ContainsFunc(combos, publishedLLMCombo)
+	combos, _ := h.Repo.GetCombosForRequest(ctx)
+	return combos
 }
 
 // buildModelsList is the upstream-faithful entry point used by model lookup.
 func (h *ChatHandler) buildModelsList(ctx context.Context) []ModelInfoObject {
+	ctx = db.WithRequestConnections(withRequestSettingsHolder(ctx))
 	conns := h.allConnections()
-	return h.buildModelsListForMode(ctx, modeListAll, conns, activeConnections(conns), nil)
+	return h.buildModelsListForMode(ctx, modeListAll, conns, activeConnections(conns), nil, h.modelsListCombos(ctx))
 }
 
 // buildModelsListForMode is the shared builder. usable may be nil for
@@ -105,6 +106,7 @@ func (h *ChatHandler) buildModelsListForMode(
 	allConns []*models.ProviderConnection,
 	activeConns []*models.ProviderConnection,
 	usable map[string]bool,
+	combos []*models.Combo,
 ) []ModelInfoObject {
 	var data []ModelInfoObject
 	seen := make(map[string]bool)
@@ -118,8 +120,12 @@ func (h *ChatHandler) buildModelsListForMode(
 
 	// 1. Combos first (upstream pushes them before provider models).
 	addedOnly := mode == modeListAdded
+	var aliases map[string]string
+	if len(combos) > 0 {
+		aliases = h.modelAliasTargets()
+	}
 	if !addedOnly {
-		data = h.appendCombos(data, seen, isDisabled, false)
+		data = h.appendCombos(ctx, data, seen, isDisabled, false, settings, allConns, combos, aliases)
 	}
 
 	// 2. Nothing to scope to: static catalog dump + custom models, so a fresh
@@ -191,10 +197,14 @@ func (h *ChatHandler) buildModelsListForMode(
 	}
 
 	customs := h.customModelsByProvider()
-	aliases := h.modelAliasTargets()
+	if aliases == nil {
+		aliases = h.modelAliasTargets()
+	}
+	comboAliases := aliases
 	nodePrefixes := h.providerNodePrefixMap()
 	if addedOnly {
 		// Resolve aliases using the same provider and connection selection as dispatch.
+		aliases = maps.Clone(aliases)
 		for name, target := range aliases {
 			info := h.resolveModelEntryGuarded(ctx, target, nil, nil)
 			if strings.Contains(name, "/") || !strings.Contains(target, "/") || info == nil || info.Model == "" ||
@@ -265,9 +275,9 @@ func (h *ChatHandler) buildModelsListForMode(
 		// Building provider entries registers saved capabilities before combos
 		// aggregate their seats. Keep combo names first and give them precedence.
 		comboNames := make(map[string]bool)
-		combos := h.appendCombos(nil, comboNames, isDisabled, true)
+		comboEntries := h.appendCombos(ctx, nil, comboNames, isDisabled, true, settings, allConns, combos, comboAliases)
 		data = slices.DeleteFunc(data, func(entry ModelInfoObject) bool { return comboNames[entry.ID] })
-		data = append(combos, data...)
+		data = append(comboEntries, data...)
 	}
 	return finalizeModels(data)
 }

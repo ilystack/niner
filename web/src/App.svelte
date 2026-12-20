@@ -10,10 +10,7 @@
     type ProviderNode,
     type Settings
   } from './api/client'
-  import AnalyticsView from './sidebar/general/analytics/AnalyticsView.svelte'
   import CliToolsView from './sidebar/general/CliToolsView.svelte'
-  import CombosView from './sidebar/general/combos/CombosView.svelte'
-  import ConnectionsView from './sidebar/general/connections/ConnectionsView.svelte'
   import AddProviderFromLinkModal from './sidebar/general/connections/AddProviderFromLinkModal.svelte'
   import ImportProviderModal from './sidebar/general/connections/ImportProviderModal.svelte'
   import { parseProviderShareHash, type ProviderShareLink } from './lib/providerShare'
@@ -24,9 +21,7 @@
   import ModelBreakerView from './sidebar/system/ModelBreakerView.svelte'
   import MediaKindView from './sidebar/system/media/MediaKindView.svelte'
   import MediaProviderDetail from './sidebar/system/media/MediaProviderDetail.svelte'
-  import ProxyPoolsView from './sidebar/system/ProxyPoolsView.svelte'
   import ProfileSettingsView from './sidebar/system/ProfileSettingsView.svelte'
-  import QuotaTrackerView from './sidebar/general/QuotaTrackerView.svelte'
   import SecurityPanel from './sidebar/advanced-features/security/SecurityPanel.svelte'
   import BuiltInToolsView from './sidebar/advanced-features/BuiltInToolsView.svelte'
   import PlansView from './sidebar/advanced-features/plans/PlansView.svelte'
@@ -360,7 +355,6 @@
     endpoint: { title: 'Endpoint & Key', description: 'API endpoint and key configuration' },
     playground: { title: 'Playground', description: 'One chat turn through the gateway, no key needed' },
     connections: { title: 'Providers & Endpoints', description: 'Manage your AI provider connections' },
-    models: { title: 'Models', description: 'Choose which models /v1/models publishes' },
     combos: { title: 'Combo & Routing', description: 'Model combos and failover strategies' },
     // The two moved tabs are sections of the Usage page, so the TopBar keeps
     // the Usage title and the section's own header below it names the section.
@@ -536,12 +530,17 @@
       <!-- Canvas padding steps down on a phone: p-6/p-10 is a desktop
            register, a 390px viewport gets half of it, and the bottom inset
            keeps the iOS home indicator off the last control. -->
-      <main
-        class="flex-1 overflow-y-auto custom-scrollbar px-4 py-4 sm:p-6 lg:p-10 pb-safe {activeTab === 'models'
-          ? 'flex flex-col overflow-hidden'
-          : ''}"
-      >
-        <div class="mx-auto w-full {activeTab === 'console-log' || activeTab === 'terminal' ? '' : 'max-w-7xl'} {activeTab === 'models' ? 'flex min-h-0 flex-1 flex-col' : ''}">
+      <main class="flex-1 overflow-y-auto custom-scrollbar px-4 py-4 sm:p-6 lg:p-10 pb-safe">
+        <div class="mx-auto w-full {activeTab === 'console-log' || activeTab === 'terminal' ? '' : 'max-w-7xl'}">
+          {#snippet panelLoading()}
+            <div role="status" class="flex items-center gap-2 py-4 text-sm text-text-muted">
+              <Loader2 class="w-4 h-4 animate-spin" aria-hidden="true" />
+              Loading view…
+            </div>
+          {/snippet}
+          {#snippet panelLoadError()}
+            <p role="alert" class="py-4 text-sm text-text-muted">Could not load this view. Reload the page to try again.</p>
+          {/snippet}
           {#if isLoading}
             <div class="flex flex-col items-center justify-center h-[70vh] gap-3 text-text-muted">
               <Loader2 class="w-7 h-7 animate-spin text-brand-500" />
@@ -553,23 +552,47 @@
             {:else if activeTab === 'playground'}
               <PlaygroundView />
             {:else if activeTab === 'connections'}
-              <ConnectionsView
-                {connections}
-                {providerNodes}
-                onRefresh={loadData}
-                bind:selectedProviderId
-                onSelectProvider={(id) => navigate('connections', false, id)}
-                onBackToOverview={() => navigate('connections', false, null)}
-                onImport={() => (isImportOpen = true)}
-              />
+              {#await import('./sidebar/general/connections/ConnectionsView.svelte')}
+                {@render panelLoading()}
+              {:then { default: ConnectionsView }}
+                <ConnectionsView
+                  {connections}
+                  {providerNodes}
+                  onRefresh={loadData}
+                  bind:selectedProviderId
+                  onSelectProvider={(id) => navigate('connections', false, id)}
+                  onBackToOverview={() => navigate('connections', false, null)}
+                  onImport={() => (isImportOpen = true)}
+                />
+              {:catch}
+                {@render panelLoadError()}
+              {/await}
             {:else if activeTab === 'combos'}
-              <CombosView {combos} {connections} {providerNodes} onRefresh={loadData} bind:isCreatingOpen={isCreateComboOpen} />
+              {#await import('./sidebar/general/combos/CombosView.svelte')}
+                {@render panelLoading()}
+              {:then { default: CombosView }}
+                <CombosView {combos} {connections} {providerNodes} onRefresh={loadData} bind:isCreatingOpen={isCreateComboOpen} />
+              {:catch}
+                {@render panelLoadError()}
+              {/await}
             {:else if activeTab === 'analytics' || activeTab === 'usage-cache' || activeTab === 'usage-compression'}
               <!-- Cache and Compression Analytics are Usage sections (#200);
                    AnalyticsView renders all four sections under one header. -->
-              <AnalyticsView {connections} {providerNodes} tab={activeTab} onNavigate={(next) => navigate(next)} />
+              {#await import('./sidebar/general/analytics/AnalyticsView.svelte')}
+                {@render panelLoading()}
+              {:then { default: AnalyticsView }}
+                <AnalyticsView {connections} {providerNodes} tab={activeTab} onNavigate={(next) => navigate(next)} />
+              {:catch}
+                {@render panelLoadError()}
+              {/await}
             {:else if activeTab === 'quota'}
-              <QuotaTrackerView {connections} />
+              {#await import('./sidebar/general/QuotaTrackerView.svelte')}
+                {@render panelLoading()}
+              {:then { default: QuotaTrackerView }}
+                <QuotaTrackerView {connections} />
+              {:catch}
+                {@render panelLoadError()}
+              {/await}
             {:else if activeTab === 'token-saver'}
               <TokenSaverView {settings} onRefresh={loadData} />
             {:else if activeTab === 'built-in-tools'}
@@ -727,7 +750,13 @@
                 />
               {/if}
             {:else if activeTab === 'proxy-pools'}
-              <ProxyPoolsView />
+              {#await import('./sidebar/system/ProxyPoolsView.svelte')}
+                {@render panelLoading()}
+              {:then { default: ProxyPoolsView }}
+                <ProxyPoolsView />
+              {:catch}
+                {@render panelLoadError()}
+              {/await}
             {:else if activeTab === 'model-breakers'}
               <ModelBreakerView />
             {:else if activeTab === 'console-log' || activeTab === 'terminal'}

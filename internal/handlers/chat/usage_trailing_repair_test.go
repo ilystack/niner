@@ -69,7 +69,7 @@ func TestDeriveUsageEvidence(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			usage := tt.usage
 			before := usage
-			evidence := deriveUsageEvidence(&usage, body, resp)
+			evidence := estimateUsageEvidence(&usage, body, resp)
 
 			if evidence.Input.Source != tt.wantInput {
 				t.Errorf("input source = %q, want %q", evidence.Input.Source, tt.wantInput)
@@ -109,7 +109,7 @@ func TestDeriveUsageEvidence(t *testing.T) {
 // signal, and the gap is recorded here rather than papered over.
 func TestDeriveUsageEvidenceWithNothingToEstimateKeepsZero(t *testing.T) {
 	usage := translator.OpenAIUsage{PromptTokens: 0, CompletionTokens: 0}
-	evidence := deriveUsageEvidence(&usage, nil, "")
+	evidence := estimateUsageEvidence(&usage, nil, "")
 	if evidence.Input.Source != usageUnknown {
 		t.Errorf("input source = %q, want unknown", evidence.Input.Source)
 	}

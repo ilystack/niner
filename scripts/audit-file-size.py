@@ -33,7 +33,6 @@ DEFAULT_EXEMPTIONS = {
     "web/src/lib/models.ts": "auto-generated catalog data",
     "internal/providers/provider_registry.go": "generated provider metadata (DO NOT EDIT)",
     "internal/providers/registry_models.go": "large static provider model catalog/data",
-    "tools/sitegen/wiki_template.go": "template/data blob",
 }
 
 

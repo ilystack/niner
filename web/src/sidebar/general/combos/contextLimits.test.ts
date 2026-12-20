@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { contextTierFor, contextTierLabel, trustedMaxOutput } from './types'
+import { contextTierFor, contextTierLabel, formatLimitEvidence, isEstimatedLimit, trustedMaxOutput } from './types'
 
 describe('context ladder grouping and plausible max output', () => {
   test('groups 1M spelling variants into one tier', () => {
@@ -38,5 +38,11 @@ describe('context ladder grouping and plausible max output', () => {
     expect(trustedMaxOutput(1_048_576, 65_536)).toBe(65_536)
     expect(trustedMaxOutput(128_000, 64_000)).toBe(64_000)
     expect(trustedMaxOutput(128_000, 64_001)).toBe(0)
+  })
+
+  test('labels family pattern estimates as perkiraan', () => {
+    expect(isEstimatedLimit({ source: 'estimate', model: '*gemini-2.5*' })).toBe(true)
+    expect(isEstimatedLimit({ source: 'catalog', provider: 'google', model: 'gemini-2.5-pro' })).toBe(false)
+    expect(formatLimitEvidence({ source: 'estimate', model: '*gemini-2.5*' })).toBe('perkiraan · *gemini-2.5*')
   })
 })

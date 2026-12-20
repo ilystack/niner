@@ -2,11 +2,12 @@ package chat
 
 import (
 	"context"
-
-	"niner/proxy/internal/providers"
 	json "encoding/json/v2"
 	"fmt"
 	"strings"
+
+	"niner/proxy/internal/models"
+	"niner/proxy/internal/providers"
 )
 
 // normalizeWebComboSeats auto-appends /search or /fetch for bare provider names
@@ -33,36 +34,24 @@ func normalizeWebComboSeats(kind *string, seats []string) {
 
 // expandComboModels recursively expands combo names into concrete model leaves
 // with cycle detection (visiting map) and max depth guard (max 5).
-func (h *ChatHandler) expandComboModels(ctx context.Context, models []string, visiting map[string]bool, depth int) []string {
+func expandComboModels(models []string, comboSeats func(string) []string, modelAlias func(string) string, visiting map[string]bool, depth int) []string {
 	if depth > 5 {
 		return nil
 	}
 	var out []string
 	for _, m := range models {
 		if !strings.Contains(m, "/") {
-			if h.Repo == nil || visiting[m] {
+			if visiting[m] {
 				continue
 			}
-			if combo, err := h.Repo.GetComboByNameForRequest(ctx, m); err == nil && combo != nil && combo.Models != "" {
-				subModels := combo.ModelNames()
-				if len(subModels) == 0 {
-					_ = json.Unmarshal([]byte(combo.Models), &subModels)
-				}
-				if len(subModels) > 0 {
-					normalizeWebComboSeats(combo.Kind, subModels)
-					if visiting == nil {
-						visiting = make(map[string]bool, 4)
-					}
-					visiting[m] = true
-					expanded := h.expandComboModels(ctx, subModels, visiting, depth+1)
-					delete(visiting, m)
-					out = append(out, expanded...)
-					continue
-				}
+			if seats := comboSeats(m); len(seats) > 0 {
+				visiting[m] = true
+				out = append(out, expandComboModels(seats, comboSeats, modelAlias, visiting, depth+1)...)
+				delete(visiting, m)
+				continue
 			}
-			if aliasTarget, err := h.Repo.GetModelAlias(m); err == nil && aliasTarget != "" && strings.Contains(aliasTarget, "/") {
-				m = aliasTarget
-			} else {
+			m = modelAlias(m)
+			if !strings.Contains(m, "/") {
 				continue
 			}
 		}
@@ -73,6 +62,18 @@ func (h *ChatHandler) expandComboModels(ctx context.Context, models []string, vi
 	return out
 }
 
+func comboSeatsForExpansion(combo *models.Combo) []string {
+	if combo == nil || combo.Models == "" {
+		return nil
+	}
+	seats := combo.ModelNames()
+	if len(seats) == 0 {
+		_ = json.Unmarshal([]byte(combo.Models), &seats)
+	}
+	normalizeWebComboSeats(combo.Kind, seats)
+	return seats
+}
+
 // flattenComboModels recursively expands combo-name entries into concrete
 // "provider/model" leaves, keeping order and deduping consecutive identical
 // leaves so a nested combo can't create pointless rotation slots. Guards
@@ -80,8 +81,25 @@ func (h *ChatHandler) expandComboModels(ctx context.Context, models []string, vi
 // strategies are not applied here; the top-level combo's strategy governs
 // the flattened list.
 func (h *ChatHandler) flattenComboModels(ctx context.Context, models []string) ([]string, error) {
-	seen := make(map[string]bool)
-	expanded := h.expandComboModels(ctx, models, seen, 0)
+	comboSeats := func(name string) []string {
+		if h.Repo != nil {
+			combo, err := h.Repo.GetComboByNameForRequest(ctx, name)
+			if err == nil {
+				return comboSeatsForExpansion(combo)
+			}
+		}
+		return nil
+	}
+	modelAlias := func(name string) string {
+		if h.Repo != nil {
+			target, err := h.Repo.GetModelAlias(name)
+			if err == nil {
+				return target
+			}
+		}
+		return ""
+	}
+	expanded := expandComboModels(models, comboSeats, modelAlias, make(map[string]bool), 0)
 	if len(expanded) == 0 {
 		return nil, fmt.Errorf("combo has no valid leaf models")
 	}

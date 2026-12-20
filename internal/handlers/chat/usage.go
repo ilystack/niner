@@ -74,14 +74,17 @@ func (h *ChatHandler) logUsage(ctx context.Context, info *UsageLogInfo, usage *t
 	if usage == nil {
 		usage = &translator.OpenAIUsage{}
 	}
+	logDetail := h.shouldLogRequestDetail(ctx, false)
 
 	var ttftMs int64
 	var respContent string
 	if metrics != nil {
 		ttftMs = metrics.TTFT
-		respContent = metrics.ResponseBuf.String()
-		if len(respContent) > constants.MaxResponseContentLen {
-			respContent = truncateDetailText(respContent, constants.MaxResponseContentLen, "...[truncated]")
+		if logDetail || usage.CompletionTokens == 0 {
+			respContent = metrics.ResponseBuf.String()
+			if len(respContent) > constants.MaxResponseContentLen {
+				respContent = truncateDetailText(respContent, constants.MaxResponseContentLen, "...[truncated]")
+			}
 		}
 		metrics.OutputTokens = usage.CompletionTokens
 	}
@@ -91,7 +94,7 @@ func (h *ChatHandler) logUsage(ctx context.Context, info *UsageLogInfo, usage *t
 	// arrives as a positive count, which the derivation would otherwise read as
 	// reported (#1758).
 	repairedInput := repairTrailingInput(usage, requestBody)
-	evidence := deriveUsageEvidence(usage, requestBody, respContent)
+	evidence := estimateUsageEvidence(usage, requestBody, respContent)
 	if repairedInput {
 		evidence.Input = usageFieldEvidence{Source: usageEstimated, Method: "body_estimate"}
 	}
@@ -121,20 +124,7 @@ func (h *ChatHandler) logUsage(ctx context.Context, info *UsageLogInfo, usage *t
 	// — the level most deployments run at — the slice, the two metric calls and
 	// the formatted compression summary were all discarded by shouldLog.
 	if log.InfoEnabled() {
-		usageKVs := []any{
-			"provider", info.Provider, "model", info.Model,
-			"prompt", usage.PromptTokens, "completion", usage.CompletionTokens, "cached", cachedTokens,
-			"cache_creation", cacheCreationTokens, "cache_creation_5m", usage.CacheCreation5mInputTokens,
-			"cache_creation_1h", usage.CacheCreation1hInputTokens,
-			"ttft_ms", ttftMs, "latency_ms", latencyMs, "cost", cost,
-		}
-		if metrics != nil {
-			usageKVs = append(usageKVs, "tok_per_sec", metrics.TokPerSec(), "max_gap_ms", metrics.MaxGapMs)
-		}
-		if info.SavedTokens > 0 {
-			usageKVs = append(usageKVs, "compressed", fmt.Sprintf("%d->%d (%d%% saved)", info.OriginalInputTokens, info.OriginalInputTokens-info.SavedTokens, info.SavedPercent))
-		}
-		log.Info("usage", "logged", append(usageKVs, info.ConnIdentityKV()...)...)
+		logChatUsage(ctx, info, usage, latencyMs, metrics)
 	}
 
 	// Reconcile the limiter's TPM reservation against what the turn actually
@@ -232,82 +222,77 @@ func (h *ChatHandler) logUsage(ctx context.Context, info *UsageLogInfo, usage *t
 	tools := detection.ExtractToolCallsFromOpenAIMessages(openaiReq.Messages)
 	findings := detection.DetectLoops(tools, "")
 	var loopWarning string
-	reqMsgs := extractMessagesForLogging(openaiReq.Messages)
-
-	// The five base keys are always stored, zero included; the rest stay zero
-	// unless the upstream or the compressor reported them, which the omitzero
-	// tags turn into absence — the same shape the map's conditional inserts gave.
-	tokensMap := requestDetailTokens{
-		PromptTokens:          usage.PromptTokens,
-		CompletionTokens:      usage.CompletionTokens,
-		CachedTokens:          cachedTokens,
-		CacheCreationInTokens: cacheCreationTokens,
-		ReasoningTokens:       usage.ReasoningTokens(),
-	}
-	tokensMap.CacheCreation5mIn = usage.CacheCreation5mInputTokens
-	tokensMap.CacheCreation1hIn = usage.CacheCreation1hInputTokens
-	if info.SavedTokens > 0 {
-		tokensMap.OriginalInputTokens = info.OriginalInputTokens
-		tokensMap.CompressedInputTokens = info.OriginalInputTokens - info.SavedTokens
-		tokensMap.SavedTokens = info.SavedTokens
-		tokensMap.SavedPercent = info.SavedPercent
-	}
-
-	startedAtUsage := info.StartedAt
-	if startedAtUsage.IsZero() {
-		startedAtUsage = now.Add(-time.Duration(latencyMs) * time.Millisecond)
-	}
-
-	row := requestDetailRow{
-		ID:             reqID,
-		Provider:       info.Provider,
-		Model:          info.Model,
-		RequestedModel: info.RequestedModel,
-		ConnectionID:   info.ConnectionID,
-		ConnName:       info.ConnName,
-		ConnEmail:      info.ConnEmail,
-		Account:        info.AccountLabel(),
-		APIKey:         maskAPIKey(info.APIKey),
-		Combo:          info.ComboName,
-		Protocol:       info.Protocol,
-		CacheSource:    info.CacheSource,
-		Status:         "success",
-		Timestamp:      now.Format("2006-01-02T15:04:05.000Z"),
-		StartedAt:      startedAtUsage.Format("2006-01-02T15:04:05.000Z"),
-		EndedAt:        now.Format("2006-01-02T15:04:05.000Z"),
-		Latency:        requestDetailLatency{Ttft: ttftMs, Total: latencyMs},
-		Tokens:         tokensMap,
-		Cost:           cost,
-		Response:       requestDetailResponse{Content: collapseOversizedDataURLForLog(respContent)},
-	}
-	row.Request.Messages = reqMsgs
 	if len(findings) > 0 {
-		row.Anomalies = findings
 		loopWarning = findings[0].Message
 	}
-	if rec := FallbackAttemptRecorderFrom(ctx); rec != nil {
-		if attempts := rec.Snapshot(); len(attempts) > 0 {
-			row.Attempts = attempts
-		}
-	}
-	// The settings read decides the row's fate: the mask runs only when a row
-	// will actually be written, so "off"/"errors_only" on a success pays no
-	// scan for a payload that is never stored. The row goes to disk, so a
-	// credential the client pasted is masked out of it before the write.
-	logDetail := h.shouldLogRequestDetail(ctx, false)
-	reqData, err := json.Marshal(row)
-	if err != nil {
-		log.Error("usage", "marshal request detail failed", "error", err)
-		return
-	}
+
+	// Loop warnings also feed the recent-request ring. Only build and redact
+	// the separate detail payload when the current mode will persist it.
 	if logDetail {
-		if masked, changed := redactStoredDetailBytes(reqData); changed {
-			reqData = masked
+		// The five base keys are always stored, zero included; the rest stay zero
+		// unless the upstream or the compressor reported them, which the omitzero
+		// tags turn into absence — the same shape the map's conditional inserts gave.
+		tokensMap := requestDetailTokens{
+			PromptTokens:          usage.PromptTokens,
+			CompletionTokens:      usage.CompletionTokens,
+			CachedTokens:          cachedTokens,
+			CacheCreationInTokens: cacheCreationTokens,
+			ReasoningTokens:       usage.ReasoningTokens(),
 		}
-	}
-	// Only the write leaves.
-	if logDetail {
-		bundle.DetailID, bundle.DetailData = reqID, reqData
+		tokensMap.CacheCreation5mIn = usage.CacheCreation5mInputTokens
+		tokensMap.CacheCreation1hIn = usage.CacheCreation1hInputTokens
+		if info.SavedTokens > 0 {
+			tokensMap.OriginalInputTokens = info.OriginalInputTokens
+			tokensMap.CompressedInputTokens = info.OriginalInputTokens - info.SavedTokens
+			tokensMap.SavedTokens = info.SavedTokens
+			tokensMap.SavedPercent = info.SavedPercent
+		}
+
+		startedAtUsage := info.StartedAt
+		if startedAtUsage.IsZero() {
+			startedAtUsage = now.Add(-time.Duration(latencyMs) * time.Millisecond)
+		}
+
+		row := requestDetailRow{
+			ID:             reqID,
+			Provider:       info.Provider,
+			Model:          info.Model,
+			RequestedModel: info.RequestedModel,
+			ConnectionID:   info.ConnectionID,
+			ConnName:       info.ConnName,
+			ConnEmail:      info.ConnEmail,
+			Account:        info.AccountLabel(),
+			APIKey:         maskAPIKey(info.APIKey),
+			Combo:          info.ComboName,
+			Protocol:       info.Protocol,
+			CacheSource:    info.CacheSource,
+			Status:         "success",
+			Timestamp:      now.Format("2006-01-02T15:04:05.000Z"),
+			StartedAt:      startedAtUsage.Format("2006-01-02T15:04:05.000Z"),
+			EndedAt:        now.Format("2006-01-02T15:04:05.000Z"),
+			Latency:        requestDetailLatency{Ttft: ttftMs, Total: latencyMs},
+			Tokens:         tokensMap,
+			Cost:           cost,
+			Response:       requestDetailResponse{Content: collapseOversizedDataURLForLog(respContent)},
+		}
+		row.Request.Messages = extractMessagesForLogging(openaiReq.Messages)
+		if len(findings) > 0 {
+			row.Anomalies = findings
+		}
+		if rec := FallbackAttemptRecorderFrom(ctx); rec != nil {
+			if attempts := rec.Snapshot(); len(attempts) > 0 {
+				row.Attempts = attempts
+			}
+		}
+		reqData, err := json.Marshal(row)
+		if err != nil {
+			log.Error("usage", "marshal request detail failed", "error", err)
+		} else {
+			if masked, changed := redactStoredDetailBytes(reqData); changed {
+				reqData = masked
+			}
+			bundle.DetailID, bundle.DetailData = reqID, reqData
+		}
 	}
 
 	// Enqueued here, after the detail fields are set: the async worker runs a

@@ -22,6 +22,7 @@
     contextTierFor,
     contextTierLabel,
     formatLimitEvidence,
+    isEstimatedLimit,
     metaLookup,
     trustedMaxOutput,
     DEFAULT_SMART_RULE_MAX_MEMBERS,
@@ -248,12 +249,14 @@
     models.map((model, idx) => {
       const meta = metaLookup(model, modelMeta ?? undefined)
       const safeMaxOutput = meta ? trustedMaxOutput(meta.contextWindow, meta.maxOutput) : 0
+      const contextEstimated = Boolean(meta?.contextWindow && isEstimatedLimit(meta.contextEvidence))
       return {
         model,
         idx,
         meta,
         tier: contextTierFor(meta?.contextWindow),
         safeMaxOutput,
+        contextEstimated,
       }
     })
   )
@@ -266,10 +269,14 @@
       .filter((t) => groups.has(t.key))
       .map((t) => [t.key, groups.get(t.key) ?? 0] as const)
   })
+  // Effective window is computed strictly from confirmed sources (a-c);
+  // family-pattern estimates ("perkiraan") and Unknown are counted separately.
+  let confirmedRows = $derived(memberRows.filter((r) => (r.meta?.contextWindow ?? 0) > 0 && !r.contextEstimated))
+  let estimatedContextCount = $derived(memberRows.filter((r) => r.contextEstimated).length)
   let distinctKnownWindows = $derived(
-    new Set(memberRows.map((r) => r.meta?.contextWindow ?? 0).filter((w) => w > 0)).size
+    new Set(confirmedRows.map((r) => r.meta?.contextWindow ?? 0)).size
   )
-  let narrowest = $derived(memberRows.reduce<(typeof memberRows)[number] | null>((lowest, row) => {
+  let narrowest = $derived(confirmedRows.reduce<(typeof memberRows)[number] | null>((lowest, row) => {
     const window = row.meta?.contextWindow
     return window && (!lowest || window < (lowest.meta?.contextWindow ?? Infinity)) ? row : lowest
   }, null))
@@ -828,14 +835,19 @@
           {#if distinctKnownWindows > 1 && narrowest?.meta}
             <p class="mb-2 break-words text-xs text-amber-700 dark:text-amber-400">
               Effective known context {narrowest.meta.contextWindow.toLocaleString()}, limited by <strong>{narrowest.model}</strong>.
+              {#if estimatedContextCount}{estimatedContextCount} perkiraan excluded.{/if}
               {#if unknownContextCount}{unknownContextCount} unknown excluded.{/if}
             </p>
-          {:else if unknownContextCount}
-            <p class="mb-2 text-xs text-text-muted">{unknownContextCount} model{unknownContextCount === 1 ? '' : 's'} with unknown context.</p>
+          {:else if estimatedContextCount || unknownContextCount}
+            <p class="mb-2 text-xs text-text-muted">
+              {#if estimatedContextCount}{estimatedContextCount} model{estimatedContextCount === 1 ? '' : 's'} perkiraan.{/if}
+              {#if estimatedContextCount && unknownContextCount} {/if}
+              {#if unknownContextCount}{unknownContextCount} model{unknownContextCount === 1 ? '' : 's'} with unknown context.{/if}
+            </p>
           {/if}
         {/if}
         <div class="flex flex-col gap-1 max-h-[55vh] overflow-y-auto sm:max-h-[350px]">
-          {#each visibleRows as { model, idx, meta, safeMaxOutput } (idx)}
+          {#each visibleRows as { model, idx, meta, safeMaxOutput, contextEstimated } (idx)}
             {@const caps = meta ?? getModelCaps(model)}
             <div
               class="group flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1 transition-colors {draggedIdx === idx ? 'opacity-40 bg-brand-500/10' : dragOverIdx === idx ? 'border-2 border-brand-500 bg-brand-500/5' : 'bg-black/[0.02] hover:bg-black/[0.04] dark:bg-white/[0.02] dark:hover:bg-white/[0.04]'}"
@@ -891,8 +903,8 @@
                 </div>
               {/if}
               {#if meta?.contextWindow}
-                <span class="shrink-0 text-[10px] tabular-nums text-text-muted" title={formatLimitEvidence(meta.contextEvidence)}>
-                  {meta.contextWindow.toLocaleString()} ctx
+                <span class="shrink-0 text-[10px] tabular-nums {contextEstimated ? 'italic text-amber-700 dark:text-amber-400' : 'text-text-muted'}" title={formatLimitEvidence(meta.contextEvidence)}>
+                  {meta.contextWindow.toLocaleString()} ctx{#if contextEstimated} · perkiraan{/if}
                 </span>
               {:else}
                 <button type="button" disabled={loadingMeta} class="shrink-0 rounded px-1 text-[10px] text-brand-500 hover:underline"

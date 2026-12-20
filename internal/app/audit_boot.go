@@ -70,7 +70,7 @@ func startAuditTrail(repo *db.Repo) auditStop {
 		sweeper = audit.NewSweeper(repo.Audit(), slog.Default(), time.Duration(days)*24*time.Hour)
 		sweeper.Start()
 	}
-	log.Info("audit", "audit trail started", "key_source", source, "chain_id", rec.ChainID(), "retention_days", repo.GetAuditRetentionDays())
+	log.Debug("audit", "audit trail started", "key_source", source, "chain_id", rec.ChainID(), "retention_days", repo.GetAuditRetentionDays())
 	return func() {
 		sweeper.Stop(3 * time.Second)
 		rec.Stop(5 * time.Second)

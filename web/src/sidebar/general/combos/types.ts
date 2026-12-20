@@ -709,9 +709,16 @@ export function trustedMaxOutput(contextWindow: number | undefined | null, maxOu
   return isPlausibleMaxOutput(contextWindow, maxOutput) ? (maxOutput as number) : 0
 }
 
+export function isEstimatedLimit(evidence?: LimitEvidence): boolean {
+  return evidence?.source === 'estimate' || evidence?.source === 'pattern'
+}
+
 export function formatLimitEvidence(evidence?: LimitEvidence): string {
   if (!evidence) return ''
   if (evidence.source === 'operator') return 'Operator override'
+  if (isEstimatedLimit(evidence)) {
+    return evidence.model ? `perkiraan · ${evidence.model}` : 'perkiraan'
+  }
   const label = evidence.source === 'provider-feed' ? 'Provider feed'
     : evidence.source === 'peer-feed' ? 'Matching model in another provider feed'
     : evidence.source === 'catalog' ? 'Catalog match' : 'Registry match'

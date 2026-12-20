@@ -3,8 +3,7 @@
  * claim the rows still have quota — eligibility also covers rows whose quota
  * is unknown — and a toggle must refetch the row's quota instead of leaving
  * it empty or stale until the auto-refresh tick. bun test has no DOM, so the
- * assertions run against the component sources the way SkillsView.test.ts
- * pins its wiring.
+ * assertions run against the component source.
  */
 import { describe, expect, it } from 'bun:test'
 import { readFileSync } from 'node:fs'

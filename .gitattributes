@@ -60,9 +60,5 @@
 *.zip binary
 *.gz binary
 
-# CHANGELOG.md is the one file deliberately left alone: it ships CRLF, and
-# `make changelog-merge` rewrites the whole file at every release anyway, so a
-# conversion here buys nothing and §7.6 forbids this path appearing in a PR
-# diff. `-text` keeps it byte-identical in the blob and on every checkout, which
-# is what stops it showing as modified on Linux while its neighbours convert.
+# Preserve the line endings of local changelog files.
 CHANGELOG.md -text

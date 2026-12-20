@@ -73,3 +73,59 @@ func TestPlausibleMaxOutputAndEvidenceFilter(t *testing.T) {
 		t.Fatalf("real output should survive: %+v", real)
 	}
 }
+
+func TestCrossProviderCatalogAndFamilyEstimate(t *testing.T) {
+	catalogMu.Lock()
+	prev := globalCatalog
+	globalCatalog = &SyncedCatalog{
+		Providers: map[string]map[string]SyncedModelLimits{
+			"deepseek": {
+				"custom-ds-match": {ContextWindow: 1_000_000, MaxOutput: 65_536},
+			},
+			"alpha": {
+				"shared-ambig": {ContextWindow: 128_000, MaxOutput: 8192},
+			},
+			"beta": {
+				"shared-ambig": {ContextWindow: 256_000, MaxOutput: 8192},
+			},
+		},
+	}
+	catalogMu.Unlock()
+	t.Cleanup(func() {
+		catalogMu.Lock()
+		globalCatalog = prev
+		catalogMu.Unlock()
+	})
+
+	index := SnapshotModelLimits()
+
+	// Cross-provider catalog lookup matches custom provider with conservative normalization.
+	got, _ := index.Resolve("munito", "deepseek-ai/custom-ds-match-20261017:free")
+	if got.Context.Tokens != 1_000_000 || got.Context.Source != "catalog" || got.Output.Tokens != 65_536 {
+		t.Fatalf("cross-provider catalog match failed: %+v", got)
+	}
+
+	// Conflicting cross-provider entries remain unknown for the conflicting field.
+	ambig, flags := index.Resolve("s2api", "shared-ambig")
+	if !flags[0] || ambig.Context.Tokens != 0 || ambig.Output.Tokens != 8192 {
+		t.Fatalf("ambiguous catalog match should reject context while keeping output: %+v %v", ambig, flags)
+	}
+
+	// Generic gateway alias stays Unknown (no catalog/pattern guess).
+	freeAI, _ := index.Resolve("crown", "free-ai")
+	if freeAI.Context.Tokens != 0 || freeAI.Output.Tokens != 0 {
+		t.Fatalf("free-ai must stay Unknown, got %+v", freeAI)
+	}
+
+	// Unknown model that matches a family pattern returns source="estimate" ("perkiraan").
+	est, _ := index.Resolve("munito", "my-custom-gemini-2.5-endpoint")
+	if est.Context.Tokens != 1_048_576 || est.Context.Source != "estimate" {
+		t.Fatalf("family estimate expected for gemini-2.5 variant, got %+v", est)
+	}
+
+	// Completely unknown model stays 0 (no fabricated 128K/200K default).
+	unk, _ := index.Resolve("s2api", "completely-unknown-xyz-99")
+	if unk.Context.Tokens != 0 || unk.Output.Tokens != 0 {
+		t.Fatalf("unknown model must stay 0 without default floor, got %+v", unk)
+	}
+}

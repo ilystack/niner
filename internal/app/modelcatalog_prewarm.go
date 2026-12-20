@@ -40,5 +40,5 @@ func startLiveCatalogPrewarm(ctx context.Context, repo *db.Repo, chatH *chat.Cha
 			}
 		}
 	}()
-	log.Info("models", "live catalog prewarm started", "interval", liveCatalogPrewarmInterval.String())
+	log.Debug("models", "live catalog prewarm started", "interval", liveCatalogPrewarmInterval.String())
 }

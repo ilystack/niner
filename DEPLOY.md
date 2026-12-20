@@ -60,13 +60,6 @@ $Updater = [regex]::Replace($Updater, $VersionPattern, ('var CurrentVersion = "{
 [IO.File]::WriteAllText($UpdaterPath, $Updater, $Utf8NoBom)
 ```
 
-If the release has pending `.changes/*.md` fragments, merge them into `CHANGELOG.md` and include the resulting changelog and fragment deletions in the release commit.
-
-```text
-go run ./cmd/changelog-merge --tag v*.*.*
-git add -A -- CHANGELOG.md .changes/
-```
-
 ## 3. Commit, tag, and push
 
 Confirm that `VERSION`, `version.json`, and the updater fallback all show the target version. Check that the tag is unused locally and on the remote. Both tag lookup commands should return no matching tag. Stop if a command reports an error.

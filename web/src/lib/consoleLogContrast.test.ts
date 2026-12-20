@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url'
 // "matches the compiled palette" cases below, so a Tailwind upgrade that moves
 // a tone fails here instead of silently going unreadable.
 
-const STREAM = fileURLToPath(new URL('../components/ConsoleLogStream.svelte', import.meta.url))
+const STREAM = fileURLToPath(new URL('../sidebar/system/ConsoleLogStream.svelte', import.meta.url))
 const TOKENS = fileURLToPath(new URL('../index.css', import.meta.url))
 
 type Rgb = [number, number, number]

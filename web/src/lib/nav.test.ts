@@ -251,7 +251,6 @@ describe('sidebar arrangement', () => {
       'media-stt',
       'media-video',
       'media-systemone',
-      'media-web',
     ])
   })
 

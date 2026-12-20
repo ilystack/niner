@@ -42,31 +42,35 @@ func (w *statusWriter) Flush() {
 	}
 }
 
-// isQuietPath reports whether path is a routine UI asset or dashboard polling endpoint
-// that should not flood terminal logs under standard INFO/WARN log levels.
+// isQuietPath reports whether path is a routine UI asset, health probe, or
+// dashboard/internal API endpoint that should stay at DEBUG rather than INFO.
 func isQuietPath(path string) bool {
-	if strings.HasPrefix(path, "/providers/") ||
+	if strings.HasPrefix(path, "/api/") ||
+		strings.HasPrefix(path, "/providers/") ||
 		strings.HasPrefix(path, "/assets/") ||
+		strings.HasPrefix(path, "/dashboard") ||
 		path == "/favicon.ico" ||
 		path == "/favicon.svg" ||
-		path == "/icons.svg" {
-		return true
-	}
-	if path == "/api/connections" ||
-		path == "/api/provider-nodes" ||
-		path == "/api/usage/stats" ||
-		path == "/api/usage/stream" ||
-		path == "/usage/stream" ||
+		path == "/icons.svg" ||
 		path == "/health" ||
-		path == "/api/tunnel/status" {
+		path == "/healthz" ||
+		path == "/ready" ||
+		path == "/readyz" ||
+		path == "/metrics" ||
+		path == "/usage/stream" ||
+		path == "/chat/completions" ||
+		path == "/messages" ||
+		path == "/responses" ||
+		path == "/completions" {
 		return true
 	}
 	return false
 }
 
 // RequestLogger returns a middleware that logs each HTTP request with
-// method, path, status code, duration, and request ID using the
-// structured logger. It also strips repeated /v1/ prefixes from paths.
+// method, path, status code, human-friendly duration, and request ID (in debug).
+// Dashboard/internal API polling, health checks, and chat wire access lines
+// drop to DEBUG because chat turns emit correlated operator event lines at INFO.
 func RequestLogger(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		start := time.Now()
@@ -83,7 +87,7 @@ func RequestLogger(next http.Handler) http.Handler {
 		next.ServeHTTP(ww, req)
 
 		msg := req.Method + " " + path
-		durStr := time.Since(start).String()
+		durStr := log.FormatDuration(time.Since(start))
 
 		switch {
 		case ww.status >= 500:

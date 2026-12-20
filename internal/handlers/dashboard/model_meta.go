@@ -336,15 +336,32 @@ func modelLimitMeta(manual int, detected providers.ModelLimit) (int, *providers.
 	return 0, nil
 }
 
+func limitSourceRank(source string) int {
+	switch source {
+	case "operator":
+		return 5
+	case "provider-feed":
+		return 4
+	case "catalog":
+		return 3
+	case "registry", "peer-feed":
+		return 2
+	case "estimate":
+		return 1
+	default:
+		return 0
+	}
+}
+
 func mergeDetectedModelLimits(current providers.ModelLimitEvidence, stored *providers.ModelLimitEvidence, ambiguous [2]bool) providers.ModelLimitEvidence {
 	if stored == nil {
 		return current
 	}
 	merge := func(now, previous providers.ModelLimit, conflict bool) providers.ModelLimit {
-		if now.Source != "provider-feed" && previous.Source == "provider-feed" {
+		if now.Tokens == 0 && !conflict {
 			return previous
 		}
-		if now.Tokens == 0 && !conflict {
+		if limitSourceRank(previous.Source) > limitSourceRank(now.Source) {
 			return previous
 		}
 		return now

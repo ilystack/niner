@@ -160,8 +160,9 @@ func consoleProviderFilter(r *http.Request) func(log.ConsoleEntry) bool {
 	}
 	jsonPair := `"provider":"` + provider + `"`
 	textPrefix := "provider=" + provider
+	slashPrefix := " " + provider + "/"
 	return func(e log.ConsoleEntry) bool {
-		if strings.Contains(e.Line, jsonPair) {
+		if strings.Contains(e.Line, jsonPair) || strings.Contains(e.Line, slashPrefix) {
 			return true
 		}
 		for i := 0; ; {

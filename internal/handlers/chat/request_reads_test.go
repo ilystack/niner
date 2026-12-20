@@ -50,6 +50,10 @@ func countRequestRead(query string) {
 		strings.Contains(query, "FROM providerConnections WHERE isActive = TRUE"),
 		strings.Contains(query, "FROM providerConnections WHERE provider = ?"):
 		key = "providerConnections"
+	case strings.Contains(query, "FROM providerConnections ORDER BY"):
+		key = "allConnections"
+	case strings.Contains(query, "FROM combos "):
+		key = "combos"
 	case strings.Contains(query, "FROM kv WHERE scope = ? AND key = ?"):
 		key = "kv_point"
 	default:

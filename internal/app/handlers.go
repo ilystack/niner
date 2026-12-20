@@ -1,7 +1,6 @@
 package app
 
 import (
-	"log"
 	"net/http"
 	"time"
 
@@ -12,6 +11,7 @@ import (
 	"niner/proxy/internal/db"
 	"niner/proxy/internal/handlers"
 	"niner/proxy/internal/handlers/chat"
+	"niner/proxy/internal/log"
 	"niner/proxy/internal/middleware"
 	"niner/proxy/internal/pricing"
 )
@@ -55,8 +55,10 @@ func ProvideTokenSaverConfig(repo *db.Repo, params CLIParams) *handlers.TokenSav
 		ts.SetADHD(adhd, settings.ADHDLevel)
 	}
 	ts.SetInjectionGuard(!params.NoInjectionGuard)
-	log.Printf("[config] token savers — rtk=%v caveman=%v (%s) ponytail=%v (%s) adhd=%v (%s)",
-		ts.RTKEnabled(), ts.CavemanEnabled(), ts.CavemanLevel(), ts.PonytailEnabled(), ts.PonytailLevel(), ts.ADHDEnabled(), ts.ADHDLevel())
+	log.Debug("config", "token savers",
+		"rtk", ts.RTKEnabled(), "caveman", ts.CavemanEnabled(), "cavemanLevel", ts.CavemanLevel(),
+		"ponytail", ts.PonytailEnabled(), "ponytailLevel", ts.PonytailLevel(),
+		"adhd", ts.ADHDEnabled(), "adhdLevel", ts.ADHDLevel())
 	return ts
 }
 

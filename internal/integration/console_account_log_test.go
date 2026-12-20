@@ -38,15 +38,12 @@ func TestConsoleLogNamesTheServingAccount(t *testing.T) {
 		t.Fatalf("status = %d, body %s", res.Status, truncate(res.Body))
 	}
 
-	usageLine := findLogLine(consoleLines(t, env), "usage")
+	usageLine := findLogLine(consoleLines(t, env), "USAGE")
 	if usageLine == "" {
 		t.Fatal("no usage line in console log")
 	}
-	if !strings.Contains(usageLine, "connName=DeepSeek Integration") {
+	if !strings.Contains(usageLine, "ACC:DeepSeek Integration") {
 		t.Errorf("usage line must name the account that served the request, got %q", usageLine)
-	}
-	if !strings.Contains(usageLine, "conn=conn-deepseek") {
-		t.Errorf("usage line must carry the connection id, got %q", usageLine)
 	}
 }
 
@@ -68,16 +65,16 @@ func TestConsoleLogDistinguishesAccountsInRotation(t *testing.T) {
 		}
 	}
 
-	usageLines := findLogLines(consoleLines(t, env), "usage")
+	usageLines := findLogLines(consoleLines(t, env), "USAGE")
 	if len(usageLines) != 2 {
 		t.Fatalf("want one usage line per request, got %d: %q", len(usageLines), usageLines)
 	}
 	served := map[string]bool{}
 	for _, line := range usageLines {
 		switch {
-		case strings.Contains(line, "connName=Account A"):
+		case strings.Contains(line, "ACC:Account A"):
 			served["A"] = true
-		case strings.Contains(line, "connName=Account B"):
+		case strings.Contains(line, "ACC:Account B"):
 			served["B"] = true
 		default:
 			t.Errorf("usage line must name an account, got %q", line)

@@ -200,38 +200,68 @@ func lookupCanonicalStaticLimits(provider, model string) (contextWindow, maxOutp
 	return 0, 0
 }
 
-func lookupModelTokenLimits(model string) [2]int {
+// LookupPatternTokenLimits returns best-effort family estimates from the
+// existing pattern table and substring rules, WITHOUT any fabricated default
+// (128K/200K). Unmatched models return (0, 0, "").
+func LookupPatternTokenLimits(model string) (contextWindow, maxOutput int, pattern string) {
+	cw, out, pat := lookupPatternCapabilityLimits(model)
+	if cw > 0 && out > 0 {
+		return cw, out, pat
+	}
+	fcw, fout, fpat, ok := lookupFamilyTokenLimits(model)
+	if ok {
+		if cw == 0 {
+			cw = fcw
+		}
+		if out == 0 {
+			out = fout
+		}
+		if pat == "" {
+			pat = fpat
+		}
+	}
+	return cw, out, pat
+}
+
+func lookupFamilyTokenLimits(model string) (contextWindow, maxOutput int, family string, ok bool) {
 	m := strings.ToLower(model)
 
 	switch {
 	case strings.Contains(m, "gpt-5.4-mini") || strings.Contains(m, "gpt-5.4-nano"):
-		return [2]int{400000, 128000}
+		return 400000, 128000, "gpt-5.4-mini", true
 	case strings.Contains(m, "gpt-5.4") || strings.Contains(m, "gpt-5.5") || strings.Contains(m, "gpt-5.6") || strings.Contains(m, "gpt-6"):
-		return [2]int{1050000, 128000}
+		return 1050000, 128000, "gpt-5.4+/gpt-6", true
 	case strings.Contains(m, "deepseek-v4.1-flash") || strings.Contains(m, "deepseek-v4-flash"):
-		return [2]int{1000000, 128000}
+		return 1000000, 128000, "deepseek-v4-flash", true
 	case strings.Contains(m, "gemini-1.5") || strings.Contains(m, "gemini-2.0") || strings.Contains(m, "gemini-2.5") || strings.Contains(m, "gemini-3") || strings.Contains(m, "gemini-4") || strings.Contains(m, "gemini-argon") || strings.Contains(m, "glm-5.3-flash"):
-		return [2]int{1048576, 65536}
+		return 1048576, 65536, "gemini/glm-5.3-flash", true
 	case strings.Contains(m, "grok-4.7"):
-		return [2]int{500000, 500000}
+		return 500000, 500000, "grok-4.7", true
 	case strings.Contains(m, "grok-4.5") || strings.Contains(m, "grok-4.6"):
-		return [2]int{524288, 32768}
+		return 524288, 32768, "grok-4.5/4.6", true
 	case strings.Contains(m, "claude-3") || strings.Contains(m, "claude-sonnet") || strings.Contains(m, "claude-opus") || strings.Contains(m, "claude-haiku"):
-		return [2]int{200000, 8192}
+		return 200000, 8192, "claude", true
 	case strings.Contains(m, "gpt-4o") || strings.Contains(m, "gpt-4-turbo") || strings.Contains(m, "gpt-4.1") || strings.Contains(m, "gpt-5"):
-		return [2]int{128000, 16384}
+		return 128000, 16384, "gpt-4o/4.1/5", true
 	case strings.Contains(m, "solar-pro") || strings.Contains(m, "longcat"):
-		return [2]int{200000, 32000}
+		return 200000, 32000, "solar-pro/longcat", true
 	case strings.Contains(m, "o1") || strings.Contains(m, "o3"):
-		return [2]int{200000, 100000}
+		return 200000, 100000, "o1/o3", true
 	case strings.Contains(m, "deepseek") || strings.Contains(m, "qwen") || strings.Contains(m, "glm") || strings.Contains(m, "kimi"):
-		return [2]int{131072, 8192}
+		return 131072, 8192, "deepseek/qwen/glm/kimi", true
 	// MiMo V2.5/V2.6 declare 1M/128k upstream (*mimo*v2.5*, *mimo*v2.6*); the
 	// generic `*mimo*` row stays at 262144/131072, so only the numbered
 	// families belong here.
 	case strings.Contains(m, "mimo-v2.6") || strings.Contains(m, "mimo-v2.5"):
-		return [2]int{1048576, 131072}
+		return 1048576, 131072, "mimo-v2.5/2.6", true
 	default:
-		return [2]int{128000, 4096}
+		return 0, 0, "", false
 	}
+}
+
+func lookupModelTokenLimits(model string) [2]int {
+	if cw, out, _, ok := lookupFamilyTokenLimits(model); ok {
+		return [2]int{cw, out}
+	}
+	return [2]int{128000, 4096}
 }
