@@ -127,7 +127,14 @@ func TestHandleModels_HiddenProviderAbsentFromEveryMode(t *testing.T) {
 			h := NewChatHandler(db.NewRepo(database))
 
 			for _, query := range []string{"", "?connected=1", "?all=1"} {
-				ids := modelsIDsQuery(t, h, query)
+				result := fetchModels(t, h, query)
+				ids := result.ids()
+				if cfgName == "rows_but_all_inactive" && query == "" {
+					if result.Mode != "added" || len(ids) != 0 {
+						t.Fatalf("default with an inactive custom provider: mode=%s ids=%v", result.Mode, ids)
+					}
+					continue
+				}
 				if len(ids) == 0 {
 					t.Fatalf("%s %q published no models; the absence assertions below would pass vacuously", cfgName, query)
 				}

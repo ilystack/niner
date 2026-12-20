@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"slices"
+	"strings"
 
 	"niner/proxy/internal/db"
 	"niner/proxy/internal/models"
@@ -34,8 +35,9 @@ type ModelInfoObject struct {
 	// selector from the gateway instead of a per-model table. Omitted when the
 	// model has no reasoning. Upstream 7abc190d added the same field to
 	// buildModelsList (getThinkingLevels → model.thinking_levels).
-	ThinkingLevels []string                   `json:"thinking_levels,omitempty"`
-	Pricing        *pricing.OpenRouterPricing `json:"pricing,omitempty"`
+	ThinkingLevels    []string                   `json:"thinking_levels,omitempty"`
+	Pricing           *pricing.OpenRouterPricing `json:"pricing,omitempty"`
+	aliasAccessTarget string
 }
 
 // buildModelsListResult mirrors upstream buildModelsList(["llm"]) and reports
@@ -66,10 +68,27 @@ func (h *ChatHandler) buildModelsListResult(ctx context.Context, mode ModelsList
 		activeCount++
 	}
 	activeConns := activeConnections(allConns)
-	usable := h.connectedProviderIDs(allConns)
+	if mode == modeListDefault {
+		mode = modeListAll
+		if len(allConns) > 0 && h.hasAddedModels() {
+			mode = modeListAdded
+		}
+	}
+	var usable map[string]bool
+	if mode != modeListAdded {
+		usable = h.connectedProviderIDs(allConns)
+	}
 
 	data := h.buildModelsListForMode(ctx, mode, allConns, activeConns, usable)
 	return ModelsListResult{Models: data, Mode: modelsListModeString(mode), Connections: activeCount}
+}
+
+func (h *ChatHandler) hasAddedModels() bool {
+	if len(h.customModelsByProvider()) > 0 {
+		return true
+	}
+	combos, _ := h.Repo.GetCombos()
+	return slices.ContainsFunc(combos, publishedLLMCombo)
 }
 
 // buildModelsList is the upstream-faithful entry point used by model lookup.
@@ -98,7 +117,10 @@ func (h *ChatHandler) buildModelsListForMode(
 	filterConnected := mode == modeListConnected && usable != nil
 
 	// 1. Combos first (upstream pushes them before provider models).
-	data = h.appendCombos(data, seen, isDisabled)
+	addedOnly := mode == modeListAdded
+	if !addedOnly {
+		data = h.appendCombos(data, seen, isDisabled, false)
+	}
 
 	// 2. Nothing to scope to: static catalog dump + custom models, so a fresh
 	// install still has a usable picker (upstream connections.length === 0).
@@ -114,11 +136,11 @@ func (h *ChatHandler) buildModelsListForMode(
 	// operator explicitly switched off. A provider whose rows are ALL inactive
 	// still publishes nothing, since filterConnected keeps it out of the dump.
 	catalogWhenEmpty := len(activeConns) == 0
-	if catalogWhenEmpty && len(allConns) > 0 && !filterConnected && mode != modeListCatalog {
+	if !addedOnly && catalogWhenEmpty && len(allConns) > 0 && !filterConnected && mode != modeListCatalog {
 		filterConnected = true
 	}
 
-	if catalogWhenEmpty || mode == modeListCatalog {
+	if !addedOnly && (catalogWhenEmpty || mode == modeListCatalog) {
 		for alias, models := range providers.ProviderModels {
 			if canon := providers.ResolveAlias(alias); canon != alias && providers.GetProviderAlias(canon) != alias {
 				continue
@@ -148,7 +170,7 @@ func (h *ChatHandler) buildModelsListForMode(
 	firstPerProvider := make(map[string]*models.ProviderConnection)
 	order := make([]string, 0, len(allConns))
 	for _, conn := range allConns {
-		if conn.Provider == "" || conn.IsActive == 0 {
+		if conn == nil || conn.Provider == "" || conn.IsActive == 0 {
 			continue
 		}
 		// An active connection to a hidden provider publishes that provider's
@@ -171,6 +193,20 @@ func (h *ChatHandler) buildModelsListForMode(
 	customs := h.customModelsByProvider()
 	aliases := h.modelAliasTargets()
 	nodePrefixes := h.providerNodePrefixMap()
+	if addedOnly {
+		// Resolve aliases using the same provider and connection selection as dispatch.
+		for name, target := range aliases {
+			info := h.resolveModelEntryGuarded(ctx, target, nil, nil)
+			if strings.Contains(name, "/") || !strings.Contains(target, "/") || info == nil || info.Model == "" ||
+				(info.ConnectionID != "" && !slices.ContainsFunc(activeConns, func(conn *models.ProviderConnection) bool {
+					return conn.ID == info.ConnectionID
+				})) {
+				delete(aliases, name)
+				continue
+			}
+			aliases[name] = info.Provider + "/" + info.Model
+		}
+	}
 
 	// Upstream injects a fake "noauth" connection for every noAuth provider
 	// that has no active connection row, in every mode (route.js:379-386:
@@ -209,7 +245,11 @@ func (h *ChatHandler) buildModelsListForMode(
 
 	for _, provID := range order {
 		conn := firstPerProvider[provID]
-		data = h.appendConnectionModels(ctx, data, seen, conn, provID, customs, aliases, nodePrefixes, isDisabled)
+		providerCustoms := customs
+		if addedOnly && conn == nil {
+			providerCustoms = nil
+		}
+		data = h.appendConnectionModels(ctx, data, seen, conn, provID, providerCustoms, aliases, nodePrefixes, isDisabled, addedOnly)
 	}
 	// 4. Connected mode additionally publishes the noAuth registry providers
 	// that have no connection row, mirroring the dashboard picker, which keeps
@@ -221,6 +261,14 @@ func (h *ChatHandler) buildModelsListForMode(
 		data = appendNoAuthCatalogModels(data, seen, order, isDisabled)
 	}
 
+	if addedOnly {
+		// Building provider entries registers saved capabilities before combos
+		// aggregate their seats. Keep combo names first and give them precedence.
+		comboNames := make(map[string]bool)
+		combos := h.appendCombos(nil, comboNames, isDisabled, true)
+		data = slices.DeleteFunc(data, func(entry ModelInfoObject) bool { return comboNames[entry.ID] })
+		data = append(combos, data...)
+	}
 	return finalizeModels(data)
 }
 

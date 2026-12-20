@@ -29,6 +29,7 @@ type ModelMeta struct {
 	Samples int64 `json:"samples"`
 	// ContextWindow is the declared window, or 0 when nothing declared one.
 	ContextWindow int `json:"contextWindow"`
+	MaxOutput     int `json:"maxOutput,omitempty"`
 	// Kind is the declared service kind ("llm", "embedding", "image", ...),
 	// or "" when unknown. An unknown kind sorts with chat rather than last: a
 	// custom model whose kind the catalog has not learned is still a chat
@@ -93,6 +94,7 @@ func (h *DashboardHandler) HandleGetModelMeta(w http.ResponseWriter, r *http.Req
 		if cm.ContextWindow > 0 {
 			entry.ContextWindow = cm.ContextWindow
 		}
+		entry.MaxOutput = cm.MaxOutput
 		if kind := strings.ToLower(strings.TrimSpace(cm.Type)); kind != "" {
 			entry.Kind = kind
 		}
@@ -139,6 +141,65 @@ func (h *DashboardHandler) HandleGetModelMeta(w http.ResponseWriter, r *http.Req
 		if prefix, ok := prefixMap[entry.Provider]; ok && prefix != "" && prefix != entry.Provider {
 			prefixed[prefix+"|"+entry.Model] = entry
 		}
+	}
+
+	if members := r.URL.Query()["model"]; len(members) > 0 {
+		selected := make(map[string]ModelMeta, len(members))
+		providersByPrefix := make(map[string]string, len(prefixMap))
+		for provider, prefix := range prefixMap {
+			providersByPrefix[prefix] = provider
+		}
+		aliases, _ := h.Repo.GetModelAliases()
+		for _, member := range members {
+			provider, model, qualified := strings.Cut(member, "/")
+			key := strings.Replace(member, "/", "|", 1)
+			if !qualified {
+				provider, model, qualified = strings.Cut(aliases[member], "/")
+				if !qualified {
+					continue
+				}
+			}
+			canonical := providers.ResolveAlias(provider)
+			if node := providersByPrefix[provider]; node != "" {
+				canonical = node
+			}
+			entry := prefixed[provider+"|"+model]
+			for _, spelling := range []string{canonical, providers.GetProviderAlias(canonical)} {
+				other := prefixed[spelling+"|"+model]
+				if entry.Samples == 0 {
+					entry.Samples, entry.TTFTMs, entry.TotalMs = other.Samples, other.TTFTMs, other.TotalMs
+				}
+				if entry.ContextWindow == 0 {
+					entry.ContextWindow = other.ContextWindow
+				}
+				if entry.MaxOutput == 0 {
+					entry.MaxOutput = other.MaxOutput
+				}
+				if entry.Kind == "" {
+					entry.Kind = other.Kind
+				}
+				entry.Vision = entry.Vision || other.Vision
+				entry.Reasoning = entry.Reasoning || other.Reasoning
+				entry.AudioInput = entry.AudioInput || other.AudioInput
+			}
+			window, output := providers.DeclaredModelTokenLimits(canonical, model)
+			if entry.ContextWindow == 0 {
+				entry.ContextWindow = window
+			}
+			if entry.MaxOutput == 0 {
+				entry.MaxOutput = output
+			}
+			caps := providers.GetCapabilitiesForModel(canonical, model)
+			entry.Vision = entry.Vision || caps.Vision
+			entry.Reasoning = entry.Reasoning || caps.Reasoning
+			entry.AudioInput = entry.AudioInput || caps.AudioInput
+			if entry.Kind == "" {
+				entry.Kind = providers.GetProviderModelKind(canonical, model)
+			}
+			entry.Provider, entry.Model = canonical, model
+			selected[key] = entry
+		}
+		prefixed = selected
 	}
 
 	handlerutil.WriteJSON(w, http.StatusOK, map[string]any{"meta": prefixed})

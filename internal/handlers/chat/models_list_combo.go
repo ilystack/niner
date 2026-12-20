@@ -214,7 +214,7 @@ func publishedLLMCombo(combo *models.Combo) bool {
 // appendCombos lists combo names with the union of their leaf capabilities,
 // matching upstream aggregateComboCapabilities, plus the combo-wide token
 // limits upstream comboSeatLimits derives.
-func (h *ChatHandler) appendCombos(data []ModelInfoObject, seen map[string]bool, isDisabled func(provider, modelID string) bool) []ModelInfoObject {
+func (h *ChatHandler) appendCombos(data []ModelInfoObject, seen map[string]bool, isDisabled func(provider, modelID string) bool, addedOnly bool) []ModelInfoObject {
 	if h.Repo == nil {
 		return data
 	}
@@ -260,7 +260,7 @@ func (h *ChatHandler) appendCombos(data []ModelInfoObject, seen map[string]bool,
 			Object:  "model",
 			OwnedBy: "combo",
 		}
-		if caps, ok := h.aggregateComboCapabilities(combo, connMap); ok {
+		if caps, ok := h.aggregateComboCapabilitiesForListing(combo, connMap, !addedOnly); ok {
 			entry.Capabilities = caps
 		}
 		// Upstream publishes the combo-wide limits at the top level too (any
@@ -296,12 +296,16 @@ func (h *ChatHandler) appendCombos(data []ModelInfoObject, seen map[string]bool,
 // aggregateComboCapabilities rules (`some` for most booleans, `every` for
 // tools, first-leaf thinking fields, narrowest contextWindow, widest
 func (h *ChatHandler) aggregateComboCapabilities(combo *models.Combo, connMap ...map[string]*ModelInfo) (*providers.ComboCapabilities, bool) {
-	if combo == nil || combo.Models == "" {
-		return nil, false
-	}
 	var cm map[string]*ModelInfo
 	if len(connMap) > 0 {
 		cm = connMap[0]
+	}
+	return h.aggregateComboCapabilitiesForListing(combo, cm, true)
+}
+
+func (h *ChatHandler) aggregateComboCapabilitiesForListing(combo *models.Combo, cm map[string]*ModelInfo, includeLive bool) (*providers.ComboCapabilities, bool) {
+	if combo == nil || combo.Models == "" {
+		return nil, false
 	}
 	var leaves []string
 	if err := json.Unmarshal([]byte(combo.Models), &leaves); err != nil || len(leaves) == 0 {
@@ -320,14 +324,16 @@ func (h *ChatHandler) aggregateComboCapabilities(combo *models.Combo, connMap ..
 		// whole block instead (kiro does: {thinking, agentic}), and then the
 		// static table is no longer what describes this model, so its limits
 		// must not be folded in as if they were known.
-		if live, ok := h.liveCapabilityLeaf(leaf, cm); ok {
-			caps = append(caps, providers.CapabilitiesDetail{
-				ThinkingCanDisable: true,
-				Reasoning:          live.Capabilities.Thinking,
-				ContextWindow:      live.ContextLength,
-				MaxOutput:          live.MaxOutput,
-			})
-			continue
+		if includeLive {
+			if live, ok := h.liveCapabilityLeaf(leaf, cm); ok {
+				caps = append(caps, providers.CapabilitiesDetail{
+					ThinkingCanDisable: true,
+					Reasoning:          live.Capabilities.Thinking,
+					ContextWindow:      live.ContextLength,
+					MaxOutput:          live.MaxOutput,
+				})
+				continue
+			}
 		}
 		providerID, modelID := "", leaf
 		if info := h.resolveModelEntryGuarded(context.TODO(), leaf, nil, cm); info != nil {

@@ -109,6 +109,40 @@ func GetCapabilitiesDetailForModel(provider, model string) CapabilitiesDetail {
 	// OpenCode's free tier serves the same weights with a 200000/32000 window.
 	// Letting the pattern win published 1M for a 200k endpoint, so clients
 	// budgeted five times the context the gateway would actually accept.
+	cw, maxOut := DeclaredModelTokenLimits(provider, model)
+	fill := func(c, m int) {
+		if cw == 0 && c > 0 {
+			cw = c
+		}
+		if maxOut == 0 && m > 0 {
+			maxOut = m
+		}
+	}
+	fill(caps.ContextWindow, caps.MaxOutput)
+	if c, m := GetModelTokenLimits(model); c > 0 || m > 0 {
+		fill(c, m)
+	}
+	if c, m := GetModelTokenLimits(provider + "/" + model); c > 0 || m > 0 {
+		fill(c, m)
+	}
+	if cw == 0 {
+		cw = 128000
+	}
+	var thinkingFormat *string
+	if caps.ThinkingFormat != "" {
+		f := caps.ThinkingFormat
+		thinkingFormat = &f
+	}
+	var thinkingRange any
+	if caps.ThinkingRange != nil {
+		thinkingRange = caps.ThinkingRange
+	}
+	return finishCapsDetail(caps, cw, maxOut, thinkingFormat, thinkingRange, provider, model)
+}
+
+// DeclaredModelTokenLimits reports stored, cached upstream, or catalog limits.
+// A missing limit stays zero so callers can distinguish it from routing estimates.
+func DeclaredModelTokenLimits(provider, model string) (int, int) {
 	var cw, maxOut int
 	fill := func(c, m int) {
 		if cw == 0 && c > 0 {
@@ -142,26 +176,7 @@ func GetCapabilitiesDetailForModel(provider, model string) CapabilitiesDetail {
 	if c, m := GetCatalogLimits(provider, model); c > 0 || m > 0 {
 		fill(c, m)
 	}
-	fill(caps.ContextWindow, caps.MaxOutput)
-	if c, m := GetModelTokenLimits(model); c > 0 || m > 0 {
-		fill(c, m)
-	}
-	if c, m := GetModelTokenLimits(provider + "/" + model); c > 0 || m > 0 {
-		fill(c, m)
-	}
-	if cw == 0 {
-		cw = 128000
-	}
-	var thinkingFormat *string
-	if caps.ThinkingFormat != "" {
-		f := caps.ThinkingFormat
-		thinkingFormat = &f
-	}
-	var thinkingRange any
-	if caps.ThinkingRange != nil {
-		thinkingRange = caps.ThinkingRange
-	}
-	return finishCapsDetail(caps, cw, maxOut, thinkingFormat, thinkingRange, provider, model)
+	return cw, maxOut
 }
 
 // finishCapsDetail assembles the wire block and stamps the operator's pinned

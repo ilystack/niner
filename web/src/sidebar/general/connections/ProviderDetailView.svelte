@@ -159,6 +159,7 @@
 
   // Settings & Strategies
   let settings = $state<Settings | null>(null)
+  let isDevinDisabled = $derived(providerId === 'devin-cli' && settings?.devinCliDisabled === true)
   let savingDevin = $state(false)
   let devinError = $state('')
 
@@ -509,7 +510,7 @@
   {providerWebsiteLabel}
   connectionCount={providerConnections.length}
   {isProviderActive}
-  isProviderAllDisabled={providerId === 'devin-cli' ? !!settings?.devinCliDisabled : isProviderAllDisabled}
+  isProviderAllDisabled={isDevinDisabled || isProviderAllDisabled}
   apiType={selectedNode?.apiType}
   onBack={onBack}
   onToggleProvider={handleToggleProvider}
@@ -518,7 +519,7 @@
   {#if providerId === 'devin-cli'}
     <div class="flex flex-wrap items-center gap-3 rounded-xl border border-border-subtle bg-surface p-4">
       <div class="min-w-0 flex-1 basis-56 text-sm text-text-muted">
-        {#if settings?.devinCliDisabled}
+        {#if isDevinDisabled}
           Devin CLI is hidden from model selection and skipped in existing combos.
         {:else}
           Sign in with <code>devin auth login</code> before using Devin CLI. Disable it to exclude it from combos.
@@ -531,11 +532,12 @@
         onclick={toggleDevin}
         class="cursor-pointer rounded-lg border border-border-subtle px-3 py-2 text-sm font-medium hover:bg-surface-2 disabled:opacity-50"
       >
-        {savingDevin ? 'Saving…' : settings?.devinCliDisabled ? 'Enable Devin CLI' : 'Disable Devin CLI'}
+        {savingDevin ? 'Saving…' : isDevinDisabled ? 'Enable Devin CLI' : 'Disable Devin CLI'}
       </button>
     </div>
   {/if}
 
+{#if providerId !== 'devin-cli' || (settings && !isDevinDisabled)}
   <!-- Claude prompt-cache window: a billing knob that belongs on the provider page. -->
   {#if providerId === 'claude'}
     <ClaudeCacheTtl />
@@ -665,6 +667,7 @@
     freePiBanner={freePiBanner}
     freebuffBanner={freebuffBanner}
   />
+{/if}
 </div>
 
 <!-- Modals -->

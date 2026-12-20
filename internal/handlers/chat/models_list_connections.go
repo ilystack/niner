@@ -2,6 +2,8 @@ package chat
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"strings"
 
 	json "encoding/json/v2"
@@ -31,6 +33,7 @@ func (h *ChatHandler) appendConnectionModels(
 	aliases map[string]string,
 	nodePrefixes map[string]string,
 	isDisabled func(provider, modelID string) bool,
+	addedOnly bool,
 ) []ModelInfoObject {
 	connData := parseConnectionModelData(conn)
 
@@ -100,20 +103,20 @@ func (h *ChatHandler) appendConnectionModels(
 	// noAuth fake connection (upstream's {id: "noauth"} placeholder): it has
 	// no data to parse and no credentials, so it goes straight to static.
 	liveByID := make(map[string]LiveModel)
-	if len(ids) == 0 && conn != nil {
+	if !addedOnly && len(ids) == 0 && conn != nil {
 		for _, live := range h.resolveLiveCatalog(ctx, conn, &sharedData, providerID) {
 			liveByID[live.ID] = live
 			ids = append(ids, live.ID)
 		}
 	}
-	if len(ids) == 0 && !isCompatibleProviderID(providerID) {
+	if !addedOnly && len(ids) == 0 && !isCompatibleProviderID(providerID) {
 		ids = providers.GetProviderModels(staticAlias)
 		if len(ids) == 0 {
 			ids = providers.GetProviderModels(outputAlias)
 		}
 	}
 
-	if vibeMistral && !hasExplicitEnabledModels {
+	if !addedOnly && vibeMistral && !hasExplicitEnabledModels {
 		// The reference gateway publishes chat models only, plus a clone of
 		// each target under its gateway-only alias. Upstream aliases that
 		// carry the same name are dropped before the clones are added.
@@ -192,8 +195,10 @@ func (h *ChatHandler) appendConnectionModels(
 	// above came from the live feed or the static registry, so they are
 	// catalog ids.
 	catalogSourced := !hasExplicitEnabledModels
-	for _, raw := range ids {
-		add(raw, false, catalogSourced)
+	if !addedOnly {
+		for _, raw := range ids {
+			add(raw, false, catalogSourced)
+		}
 	}
 	// Custom models registered for this provider. Upstream matches
 	// alias === staticAlias || outputAlias || providerId.
@@ -219,19 +224,36 @@ func (h *ChatHandler) appendConnectionModels(
 			add(cm.ID, true, false)
 		}
 	}
-	// Legacy alias targets pointing at this provider.
-	for _, target := range aliases {
-		if strings.HasPrefix(target, outputAlias+"/") ||
-			strings.HasPrefix(target, staticAlias+"/") ||
-			strings.HasPrefix(target, providerID+"/") {
-			if hasExplicitEnabledModels {
-				targetTrimmed := strings.TrimSpace(target)
-				bare := stripModelPrefix(targetTrimmed, outputAlias, staticAlias, providerID)
-				if !pinnedSet[targetTrimmed] && !pinnedSet[bare] {
+	aliasNames := make(map[string][]string)
+	if addedOnly {
+		for _, name := range slices.Sorted(maps.Keys(aliases)) {
+			target := aliases[name]
+			if prefix, modelID, ok := strings.Cut(target, "/"); ok && providers.ResolveAlias(prefix) == providers.ResolveAlias(providerID) {
+				if hasExplicitEnabledModels && !pinnedSet[modelID] && !pinnedSet[target] {
 					continue
 				}
+				aliasNames[modelID] = append(aliasNames[modelID], name)
+				if !seenID[modelID] {
+					seenID[modelID] = true
+					merged = append(merged, modelID)
+				}
 			}
-			add(target, false, false)
+		}
+	} else {
+		// Legacy alias targets pointing at this provider.
+		for _, target := range aliases {
+			if strings.HasPrefix(target, outputAlias+"/") ||
+				strings.HasPrefix(target, staticAlias+"/") ||
+				strings.HasPrefix(target, providerID+"/") {
+				if hasExplicitEnabledModels {
+					targetTrimmed := strings.TrimSpace(target)
+					bare := stripModelPrefix(targetTrimmed, outputAlias, staticAlias, providerID)
+					if !pinnedSet[targetTrimmed] && !pinnedSet[bare] {
+						continue
+					}
+				}
+				add(target, false, false)
+			}
 		}
 	}
 
@@ -246,10 +268,9 @@ func (h *ChatHandler) appendConnectionModels(
 			continue
 		}
 		fullID := outputAlias + "/" + modelID
-		if seen[fullID] {
+		if !addedOnly && seen[fullID] {
 			continue
 		}
-		seen[fullID] = true
 
 		declaredCtxLen, declaredMaxOut := typedCustomLimits[modelID][0], typedCustomLimits[modelID][1]
 
@@ -294,6 +315,7 @@ func (h *ChatHandler) appendConnectionModels(
 		// fills the window from the static fallback, so a kiro model reports
 		// context_length from the table default rather than the live payload.
 		if hasLive && live.Capabilities != nil {
+			seen[fullID] = true
 			data = append(data, ModelInfoObject{
 				ID:                  fullID,
 				Object:              "model",
@@ -315,7 +337,7 @@ func (h *ChatHandler) appendConnectionModels(
 				maxOut = live.MaxOutput
 			}
 		}
-		data = append(data, ModelInfoObject{
+		entry := ModelInfoObject{
 			ID:                  fullID,
 			Object:              "model",
 			OwnedBy:             outputAlias,
@@ -324,7 +346,21 @@ func (h *ChatHandler) appendConnectionModels(
 			MaxCompletionTokens: optionalTokenLimit(maxOut),
 			ThinkingLevels:      providers.GetThinkingLevels(providerID, modelID),
 			Pricing:             pricing.BuildOpenRouterPricing(outputAlias, modelID),
-		})
+		}
+		if (!addedOnly || typedCustom[modelID]) && !seen[fullID] {
+			seen[fullID] = true
+			data = append(data, entry)
+		}
+		for _, name := range aliasNames[modelID] {
+			if seen[name] || isDisabled(outputAlias, name) || isDisabled(staticAlias, name) || isDisabled(providerID, name) {
+				continue
+			}
+			seen[name] = true
+			alias := entry
+			alias.ID = name
+			alias.aliasAccessTarget = providers.ResolveAlias(providerID) + "/" + modelID
+			data = append(data, alias)
+		}
 	}
 	return data
 }

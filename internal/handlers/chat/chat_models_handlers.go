@@ -1,23 +1,19 @@
 package chat
 
 import (
-	json "niner/proxy/internal/fastjson"
-	"niner/proxy/internal/handlerutil"
-	"niner/proxy/internal/providers"
 	"context"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	json "niner/proxy/internal/fastjson"
+	"niner/proxy/internal/handlerutil"
+	"niner/proxy/internal/providers"
 	"sort"
 	"strings"
 	"time"
 )
 
-// modelsListModeFromQuery reads the listing scope from the request. Absent
-// params keep the upstream default (modeListAll) so existing clients are
-// unaffected: `?connected=1` narrows to usable providers, `?all=1` forces the
-// full catalog.
 func modelsListModeFromQuery(r *http.Request) ModelsListMode {
 	q := r.URL.Query()
 	if queryFlagEnabled(q.Get("connected")) {
@@ -26,7 +22,10 @@ func modelsListModeFromQuery(r *http.Request) ModelsListMode {
 	if queryFlagEnabled(q.Get("all")) {
 		return modeListCatalog
 	}
-	return modeListAll
+	if queryFlagEnabled(q.Get("added")) {
+		return modeListAdded
+	}
+	return modeListDefault
 }
 
 // queryFlagEnabled treats an explicit "1"/"true" as on, matching the loose
@@ -44,8 +43,8 @@ func queryFlagEnabled(v string) bool {
 // HandleModels responds with the list of available model identifiers.
 //
 // Scope is controlled by query parameters:
-//   - default        upstream behaviour: full static catalog on a fresh
-//     install, connection-scoped once connections exist
+//   - default        added models when configured, legacy catalog otherwise
+//   - ?added=1       operator-added models, combos, and aliases
 //   - ?connected=1   only providers with an active connection, plus registry
 //     noAuth providers — the set a client can actually call
 //   - ?all=1         always the full static catalog, connections ignored

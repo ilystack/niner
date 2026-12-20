@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Download, Play, Plus, Search, Server } from 'lucide-svelte'
-  import type { ProviderConnection, ProviderNode } from '../../../api/client'
+  import { onMount } from 'svelte'
+  import { api, type ProviderConnection, type ProviderNode } from '../../../api/client'
   import Button from '../../../lib/ui/Button.svelte'
   import { PROVIDER_CATALOG, isChatProvider } from '../../../lib/providers'
   import ProviderCard from './ProviderCard.svelte'
@@ -29,6 +30,13 @@
   let searchQuery = $state('')
   let statusFilter = $state<'all' | 'connected' | 'error' | 'disabled' | 'not_connected'>('all')
   let showAllApikey = $state(false)
+  let devinCliDisabled = $state<boolean | undefined>(undefined)
+
+  onMount(() => {
+    void api.getSettings()
+      .then((settings) => (devinCliDisabled = settings.devinCliDisabled === true))
+      .catch(() => (devinCliDisabled = false))
+  })
 
   const APIKEY_INITIAL_VISIBLE = 20
 
@@ -50,9 +58,17 @@
   // 3. Free Tier Providers
   let freeTierProviders = $derived(
     PROVIDER_CATALOG
-      .filter((p) => isChatProvider(p) && !p.hidden && (p.category === 'free' || p.category === 'freeTier') && matchesSearch(p.name, searchQuery, p.id, p.alias) && matchesFilter(getProviderStats(connections, p.id), statusFilter, p.noAuth))
-      .map((p) => ({ ...p, stats: getProviderStats(connections, p.id) }))
-      .sort((a, b) => (b.stats.connected > 0 || b.noAuth ? 1 : 0) - (a.stats.connected > 0 || a.noAuth ? 1 : 0) || a.name.localeCompare(b.name))
+      .filter((p) => isChatProvider(p) && !p.hidden && (p.category === 'free' || p.category === 'freeTier') && matchesSearch(p.name, searchQuery, p.id, p.alias))
+      .filter((p) => p.id !== 'devin-cli' || devinCliDisabled !== undefined)
+      .map((p) => {
+        const stats = getProviderStats(connections, p.id)
+        if (p.id === 'devin-cli' && devinCliDisabled) stats.allDisabled = true
+        return { ...p, stats }
+      })
+      .filter((p) => p.stats.allDisabled
+        ? statusFilter === 'all' || statusFilter === 'disabled'
+        : matchesFilter(p.stats, statusFilter, p.noAuth))
+      .sort((a, b) => Number(b.stats.connected > 0 || !!b.noAuth) - Number(a.stats.connected > 0 || !!a.noAuth) || a.name.localeCompare(b.name))
   )
 
   // 4. API Key Providers
@@ -134,30 +150,7 @@
     {/if}
   </div>
 
-  <!-- 2. OAuth Providers -->
-  {#if oauthProviders.length > 0}
-    <div class="flex flex-col gap-4">
-      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h2 class="text-lg sm:text-xl font-semibold leading-tight text-text-main">OAuth Providers</h2>
-        <Button size="sm" variant="outline" class="text-xs w-full sm:w-auto text-text-muted hover:text-text-main" onclick={() => alert('Testing OAuth connections...')}>
-          <Play class="w-3.5 h-3.5 mr-1 text-text-muted" /> Test All
-        </Button>
-      </div>
-      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">
-        {#each oauthProviders as p (p.id)}
-          <ProviderCard
-            id={p.id}
-            name={p.name}
-            stats={p.stats}
-            onClick={() => onSelectProvider(p.id)}
-            onToggleAll={(active) => onToggleAll(p.id, active)}
-          />
-        {/each}
-      </div>
-    </div>
-  {/if}
-
-  <!-- 3. Free Tier Providers -->
+  <!-- 2. Free Tier Providers -->
   {#if freeTierProviders.length > 0}
     <div class="flex flex-col gap-4">
       <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -173,6 +166,29 @@
             name={p.name}
             stats={p.stats}
             noAuth={p.noAuth}
+            onClick={() => onSelectProvider(p.id)}
+            onToggleAll={(active) => onToggleAll(p.id, active)}
+          />
+        {/each}
+      </div>
+    </div>
+  {/if}
+
+  <!-- 3. OAuth Providers -->
+  {#if oauthProviders.length > 0}
+    <div class="flex flex-col gap-4">
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <h2 class="text-lg sm:text-xl font-semibold leading-tight text-text-main">OAuth Providers</h2>
+        <Button size="sm" variant="outline" class="text-xs w-full sm:w-auto text-text-muted hover:text-text-main" onclick={() => alert('Testing OAuth connections...')}>
+          <Play class="w-3.5 h-3.5 mr-1 text-text-muted" /> Test All
+        </Button>
+      </div>
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">
+        {#each oauthProviders as p (p.id)}
+          <ProviderCard
+            id={p.id}
+            name={p.name}
+            stats={p.stats}
             onClick={() => onSelectProvider(p.id)}
             onToggleAll={(active) => onToggleAll(p.id, active)}
           />

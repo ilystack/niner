@@ -194,6 +194,8 @@ const (
 	// modeListCatalog forces the full static catalog dump plus custom models
 	// even when connections exist, for explicit discovery requests.
 	modeListCatalog
+	modeListAdded
+	modeListDefault
 )
 
 // ModelsListResult carries the model list plus the metadata the handler echoes
@@ -208,6 +210,8 @@ type ModelsListResult struct {
 // modelsListModeString maps a mode to the wire value published as "mode".
 func modelsListModeString(mode ModelsListMode) string {
 	switch mode {
+	case modeListAdded:
+		return "added"
 	case modeListConnected:
 		return "connected"
 	case modeListCatalog:

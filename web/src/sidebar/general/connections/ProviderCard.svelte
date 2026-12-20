@@ -49,7 +49,7 @@
   <Card
     padding="xs"
     class="h-full hover:bg-black/[0.02] dark:hover:bg-white/[0.02] transition-colors p-3 rounded-xl border {isAllDisabled
-      ? 'border-border bg-surface opacity-50'
+      ? 'border-border bg-surface-2'
       : stats.errorCount > 0
         ? 'border-red-500/50 bg-red-500/[0.02]'
         : stats.connected > 0 || noAuth
@@ -58,9 +58,9 @@
   >
     <div class="flex min-w-0 items-center justify-between gap-3">
       <div class="flex min-w-0 items-center gap-3">
-        <ProviderIcon {id} {apiType} size="md" />
+        <ProviderIcon {id} {apiType} size="md" class={isAllDisabled ? 'grayscale opacity-60' : ''} />
         <div class="min-w-0">
-          <h3 class="truncate font-semibold text-sm text-text-main group-hover:text-brand-500 transition-colors">
+          <h3 class="truncate font-semibold text-sm {isAllDisabled ? 'text-text-muted' : 'text-text-main'} group-hover:text-brand-500 transition-colors">
             {name}
           </h3>
           <div class="flex min-w-0 items-center gap-1.5 text-xs flex-wrap mt-0.5">

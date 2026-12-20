@@ -653,6 +653,7 @@ export type ModelMetaMap = Record<
     totalMs: number
     samples: number
     contextWindow: number
+    maxOutput?: number
     kind: string
     vision: boolean
     reasoning: boolean
@@ -663,7 +664,7 @@ export type ModelMetaMap = Record<
 // metaLookup splits a "provider/model" member into the key the map uses. A
 // member without a provider segment is looked up bare, so a hand-typed id
 // still finds its row when the server published one.
-function metaLookup(model: string, meta?: ModelMetaMap): ModelMetaMap[string] | undefined {
+export function metaLookup(model: string, meta?: ModelMetaMap): ModelMetaMap[string] | undefined {
   if (!meta) return undefined
   const slash = model.indexOf('/')
   if (slash <= 0) return meta[model]

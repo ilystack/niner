@@ -564,7 +564,7 @@ func TestModelMetaPublishesBothSpellings(t *testing.T) {
 	// A custom row carrying the operator's own declarations: kind, capability
 	// flags and context window.
 	if err := env.Repo.SetKV("customModels", "node-cutad|deepseek-v4-flash|llm",
-		`{"providerAlias":"node-cutad","id":"deepseek-v4-flash","type":"llm","contextWindow":131072,"caps":{"vision":true,"reasoning":true}}`); err != nil {
+		`{"providerAlias":"node-cutad","id":"deepseek-v4-flash","type":"llm","contextWindow":131072,"maxOutput":8192,"caps":{"vision":true,"reasoning":true}}`); err != nil {
 		t.Fatalf("seed custom model: %v", err)
 	}
 	// One observation in the ring, recorded against the node id.
@@ -587,6 +587,7 @@ func TestModelMetaPublishesBothSpellings(t *testing.T) {
 			TotalMs       int64  `json:"totalMs"`
 			Samples       int64  `json:"samples"`
 			ContextWindow int    `json:"contextWindow"`
+			MaxOutput     int    `json:"maxOutput"`
 			Kind          string `json:"kind"`
 			Vision        bool   `json:"vision"`
 			Reasoning     bool   `json:"reasoning"`
@@ -621,4 +622,22 @@ func TestModelMetaPublishesBothSpellings(t *testing.T) {
 		byPrefix.Vision != byNodeID.Vision {
 		t.Errorf("prefix entry = %+v, want the same numbers as the node-id entry", byPrefix)
 	}
+	res = env.Get(t, "/api/models/meta?model=cutad%2Fdeepseek-v4-flash&model=cx%2Fgpt-6.3-astra&model=cutad%2Funknown-metadata-probe")
+	out.Meta = nil
+	if err := json.Unmarshal(res.Body, &out); res.Status != http.StatusOK || err != nil {
+		t.Fatalf("requested metadata: HTTP %d, error %v", res.Status, err)
+	}
+	if got := out.Meta["cutad|deepseek-v4-flash"]; got.ContextWindow != 131072 || got.MaxOutput != 8192 || got.Samples != 1 {
+		t.Errorf("custom metadata = %+v", got)
+	}
+	if got := out.Meta["cx|gpt-6.3-astra"]; got.ContextWindow != 272000 || got.Samples != 0 {
+		t.Errorf("registered metadata without observations = %+v", got)
+	}
+	if got, ok := out.Meta["cutad|unknown-metadata-probe"]; !ok || got.ContextWindow != 0 || got.MaxOutput != 0 {
+		t.Errorf("unknown limits = %+v, present = %v", got, ok)
+	}
+	if len(out.Meta) != 3 {
+		t.Errorf("got %d metadata entries, want the 3 requested models", len(out.Meta))
+	}
+
 }

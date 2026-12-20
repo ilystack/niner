@@ -1,16 +1,16 @@
 package chat
 
 import (
+	"context"
+	"database/sql"
+	"errors"
+	"net/http"
 	"niner/proxy/internal/db"
 	"niner/proxy/internal/handlerutil"
 	"niner/proxy/internal/log"
 	"niner/proxy/internal/middleware"
 	"niner/proxy/internal/models"
 	"niner/proxy/internal/providers"
-	"context"
-	"database/sql"
-	"errors"
-	"net/http"
 	"strings"
 )
 
@@ -417,6 +417,9 @@ func (h *ChatHandler) filterModelsByAccess(r *http.Request, key *models.APIKey, 
 // matched on that name, never re-derived from its seats — expanding a combo
 // here would be policy deciding routing.
 func modelEntryCandidates(m ModelInfoObject) []string {
+	if m.aliasAccessTarget != "" {
+		return []string{m.ID, m.aliasAccessTarget}
+	}
 	owner := strings.TrimSpace(m.OwnedBy)
 	if owner == "" || owner == "combo" {
 		return []string{m.ID}

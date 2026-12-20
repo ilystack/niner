@@ -38,3 +38,44 @@ test('Devin CLI can be excluded from combos and restored without a connection', 
     await app.stop()
   }
 }, 90_000)
+
+test('disabled Devin CLI hides setup and shows a disabled provider card', async () => {
+  const app = await startDashboard(20580, {
+    AUTO_UPDATE: 'false',
+    UPSTREAM_API_BASE: 'http://127.0.0.1:1',
+  })
+  const { page, baseURL } = app
+  const disable = page.getByRole('button', { name: 'Disable Devin CLI' })
+  const enable = page.getByRole('button', { name: 'Enable Devin CLI' })
+  const models = page.getByText('Available Models', { exact: true })
+  const setup = page.getByText('No authentication required', { exact: true })
+  const notice = page.getByText(/cli\.devin\.ai\/install\.sh/)
+  try {
+    await page.goto(baseURL + '/dashboard/providers/devin-cli')
+    await models.waitFor()
+    await setup.waitFor()
+    await notice.waitFor()
+    await disable.click()
+    await enable.waitFor()
+    await models.waitFor({ state: 'hidden' })
+    await setup.waitFor({ state: 'hidden' })
+    await notice.waitFor({ state: 'hidden' })
+
+    await page.getByRole('button', { name: 'Back to Providers' }).click()
+    const card = page.getByRole('button').filter({
+      has: page.getByRole('heading', { name: 'Devin CLI', exact: true }),
+    })
+    await card.getByText('Disabled', { exact: true }).waitFor()
+    expect(await card.getByText('Ready', { exact: true }).count()).toBe(0)
+
+    await card.click()
+    await enable.click()
+    await models.waitFor()
+    await setup.waitFor()
+    await notice.waitFor()
+    await page.getByRole('button', { name: 'Back to Providers' }).click()
+    await card.getByText('Ready', { exact: true }).waitFor()
+  } finally {
+    await app.stop()
+  }
+}, 90_000)

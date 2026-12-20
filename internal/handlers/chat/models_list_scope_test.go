@@ -2,10 +2,12 @@ package chat
 
 import (
 	json "encoding/json/v2"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"niner/proxy/internal/db"
@@ -383,16 +385,17 @@ func TestModelsListModeFromQuery(t *testing.T) {
 		query string
 		want  ModelsListMode
 	}{
-		{"absent params keep upstream default", "", modeListAll},
+		{"explicit added", "?added=1", modeListAdded},
+		{"absent params select automatic mode", "", modeListDefault},
 		{"explicit connected narrows", "?connected=1", modeListConnected},
 		{"connected accepts true", "?connected=true", modeListConnected},
 		{"connected accepts yes", "?connected=yes", modeListConnected},
 		{"explicit all forces catalog", "?all=1", modeListCatalog},
 		{"all accepts true", "?all=true", modeListCatalog},
 		{"connected wins over all", "?all=1&connected=1", modeListConnected},
-		{"valueless all is ignored", "?all", modeListAll},
-		{"unknown value is ignored", "?connected=maybe", modeListAll},
-		{"unrelated params ignored", "?limit=10", modeListAll},
+		{"valueless all is ignored", "?all", modeListDefault},
+		{"unknown value is ignored", "?connected=maybe", modeListDefault},
+		{"unrelated params ignored", "?limit=10", modeListDefault},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -453,5 +456,104 @@ func TestCodexAstraCatalog(t *testing.T) {
 				t.Errorf("%s: unexpected thinking levels %v", m.ID, m.ThinkingLevels)
 			}
 		}
+	}
+}
+
+func TestHandleModels_AddedScopeAndDispatch(t *testing.T) {
+	resetLiveCatalog(t)
+	var catalogCalls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/models":
+			catalogCalls.Add(1)
+			var entries []map[string]string
+			for i := range 500 {
+				entries = append(entries, map[string]string{"id": fmt.Sprintf("live-only-%d", i)})
+			}
+			body, _ := json.Marshal(map[string]any{"data": entries})
+			_, _ = w.Write(body)
+		case "/v1/chat/completions":
+			var body struct {
+				Model string `json:"model"`
+			}
+			if err := json.UnmarshalRead(r.Body, &body); err != nil || body.Model != "live-only-0" {
+				t.Errorf("upstream model = %q, decode error = %v", body.Model, err)
+			}
+			_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"direct dispatch worked"}}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer upstream.Close()
+
+	database, cleanup := setupChatTestDB(t)
+	defer cleanup()
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := database.Exec(query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`DELETE FROM providerConnections`)
+	exec(`DELETE FROM combos`)
+	exec(`DELETE FROM kv WHERE scope IN ('customModels', 'disabledModels', 'modelAliases')`)
+	exec(`INSERT INTO providerConnections (id, provider, authType, name, priority, isActive, data, createdAt, updatedAt) VALUES
+		('added-nous', 'nous', 'apikey', 'Nous', 1, 1, ?, '2026-07-18T00:00:00Z', '2026-07-18T00:00:00Z'),
+		('added-inactive', 'nvidia', 'apikey', 'Inactive', 1, 0, '{}', '2026-07-18T00:00:00Z', '2026-07-18T00:00:00Z')`,
+		fmt.Sprintf(`{"apiKey":"tok","baseUrl":%q}`, upstream.URL+"/v1/chat/completions"))
+	h := NewChatHandler(db.NewRepo(database))
+	h.Client = upstream.Client()
+
+	if got := fetchModels(t, h, "?added=1"); got.Mode != "added" || len(got.Data) != 0 || catalogCalls.Load() != 0 {
+		t.Fatalf("explicit added before configuration: mode=%s models=%d fetches=%d", got.Mode, len(got.Data), catalogCalls.Load())
+	}
+	exec(`INSERT INTO kv (scope, key, value) VALUES
+		('customModels','nous|picked|llm','{"providerAlias":"nous","id":"picked","type":"llm","contextWindow":123456}'),
+		('customModels','nous|disabled|llm','{"providerAlias":"nous","id":"disabled","type":"llm"}'),
+		('customModels','nvidia|inactive|llm','{"providerAlias":"nvidia","id":"inactive","type":"llm"}'),
+		('customModels','opencode|no-connection|llm','{"providerAlias":"opencode","id":"no-connection","type":"llm"}'),
+		('disabledModels','nous','["disabled"]'),
+		('modelAliases','operator-alias','"nous/live-only-0"'),
+		('modelAliases','disabled-alias','"nous/disabled"'),
+		('modelAliases','inactive-alias','"nvidia/inactive"')`)
+	exec(`INSERT INTO combos (id, name, kind, models, createdAt, updatedAt) VALUES
+		('added-combo', 'operator-combo', 'llm', '["nous/picked"]', '2026-07-18T00:00:00Z', '2026-07-18T00:00:00Z')`)
+
+	for _, query := range []string{"", "?added=1"} {
+		got := fetchModels(t, h, query)
+		ids := got.ids()
+		slices.Sort(ids)
+		if got.Mode != "added" || !slices.Equal(ids, []string{"nous/picked", "operator-alias", "operator-combo"}) {
+			t.Fatalf("%q: mode=%s models=%v", query, got.Mode, ids)
+		}
+		for _, item := range got.Data {
+			if item.ID == "nous/picked" && item.ContextLength != 123456 {
+				t.Errorf("custom context length = %d", item.ContextLength)
+			}
+		}
+	}
+	if got := catalogCalls.Load(); got != 0 {
+		t.Errorf("added mode issued %d upstream catalog requests", got)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(
+		`{"model":"nous/live-only-0","messages":[{"role":"user","content":"hi"}]}`))
+	w := httptest.NewRecorder()
+	h.HandleChatCompletions(w, req)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "direct dispatch worked") {
+		t.Fatalf("direct dispatch returned %d: %s", w.Code, w.Body.String())
+	}
+
+	if got := fetchModels(t, h, "?all=1"); got.Mode != "catalog" || !got.idSet()["cx/gpt-6.3-astra"] {
+		t.Errorf("explicit catalog: mode=%s models=%d", got.Mode, len(got.Data))
+	}
+	if got := fetchModels(t, h, "?connected=1"); got.Mode != "connected" || !got.idSet()["nous/live-only-499"] {
+		t.Errorf("connected live catalog: mode=%s models=%d", got.Mode, len(got.Data))
+	}
+	exec(`DELETE FROM kv WHERE scope = 'customModels'`)
+	exec(`DELETE FROM combos`)
+	if got := fetchModels(t, h, ""); got.Mode != "all" || !got.idSet()["nous/live-only-499"] {
+		t.Errorf("legacy fallback: mode=%s models=%d", got.Mode, len(got.Data))
 	}
 }

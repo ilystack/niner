@@ -12,11 +12,13 @@
   import type { Combo, ComboRulesPreview, SmartRule } from '../../../api/client'
   import { api } from '../../../api/client'
   import { getModelCaps } from '../../../lib/models'
+  import { fmtCompactTokens, formatTokenAmount } from '../../../lib/tokenUnits'
   import Button from '../../../lib/ui/Button.svelte'
   import Input from '../../../lib/ui/Input.svelte'
   import Modal from '../../../lib/ui/Modal.svelte'
   import {
     COMBO_SORT_OPTIONS,
+    metaLookup,
     DEFAULT_SMART_RULE_MAX_MEMBERS,
     DEFAULT_FIRST_TOKEN_GRACE_SECONDS,
     graceMsToSeconds,
@@ -205,25 +207,48 @@
   let isTestingDraft = $state(false)
   let draftTestResults = $state<Record<string, { ok: boolean; latencyMs: number; error?: string }>>({})
   let draftActiveModel = $state<string | null>(null)
-  // Four of the options need data the editor does not already hold, so it is
-  // fetched lazily on first use rather than on every open.
-  async function ensureMeta() {
-    if (modelMeta) return
-    try {
-      const res = await api.getModelMeta()
-      modelMeta = res.meta
-    } catch {
-      // A failed read must not block the other sorts: the options simply
-      // behave as "nothing known", which leaves the order unchanged rather
-      // than guessing at it.
-      modelMeta = {}
+  let loadingMeta = $state(false)
+  let metaError = $state(false)
+  let contextFilter = $state<number | null>(null)
+  let memberKey = $derived(JSON.stringify([...new Set(models)].sort()))
+  let memberRows = $derived(models.map((model, idx) => ({ model, idx, meta: metaLookup(model, modelMeta ?? undefined) })))
+  let contextGroups = $derived.by(() => {
+    const groups = new Map<number, number>()
+    for (const row of memberRows) {
+      const window = row.meta?.contextWindow || 0
+      groups.set(window, (groups.get(window) ?? 0) + 1)
     }
-  }
-  async function applySort(key: ComboSortKey) {
+    return [...groups].sort(([a], [b]) => b - a)
+  })
+  let activeContextFilter = $derived(!loadingMeta && !metaError && contextGroups.some(([window]) => window === contextFilter) ? contextFilter : null)
+  let visibleRows = $derived(activeContextFilter === null ? memberRows : memberRows.filter(({ meta }) => (meta?.contextWindow || 0) === activeContextFilter))
+
+  $effect(() => {
+    if (!isOpen || memberKey === '[]') return
+    const members: string[] = JSON.parse(memberKey)
+    let cancelled = false
+    loadingMeta = true
+    metaError = false
+    const timer = setTimeout(async () => {
+      try {
+        // Limit URL size for combos created from broad matching rules.
+        const batches = Array.from({ length: Math.ceil(members.length / 40) }, (_, i) => members.slice(i * 40, (i + 1) * 40))
+        const results = await Promise.all(batches.map((batch) => api.getModelMeta(batch)))
+        if (!cancelled) modelMeta = Object.assign({}, ...results.map((result) => result.meta))
+      } catch {
+        if (!cancelled) metaError = true
+      } finally {
+        if (!cancelled) loadingMeta = false
+      }
+    }, 120)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  })
+
+  function applySort(key: ComboSortKey) {
     sortKey = key
-    if (key === 'latency' || key === 'context-window' || key === 'capabilities' || key === 'kind') {
-      await ensureMeta()
-    }
     const sorted = sortComboMembers(models, key, modelMeta ?? undefined)
     if (sorted.length !== models.length) return
     let changed = false
@@ -668,7 +693,10 @@
                an option, the list is rewritten, and anything can be dragged
                back afterwards — none of these is a standing order the gateway
                re-applies on every rule run. -->
+          {#if models.length > 0}
           <select
+            aria-label="Model order"
+            disabled={loadingMeta}
             value={sortKey}
             onchange={(e) => applySort(e.currentTarget.value as ComboSortKey)}
             class="rounded border border-border bg-surface px-1.5 py-0.5 text-[11px] text-text-main focus:outline-none focus:border-brand-500 cursor-pointer shrink-0"
@@ -680,6 +708,7 @@
           </select>
           {#if sortNote}
             <span class="text-[10px] text-text-subtle shrink-0">{sortNote}</span>
+          {/if}
           {/if}
           <button
             type="button"
@@ -720,19 +749,42 @@
           <p class="text-xs text-text-muted">No models added yet</p>
         </div>
       {:else}
+        {#if loadingMeta}
+          <p class="mb-2 text-xs text-text-muted" role="status">Reading model limits?</p>
+        {:else if metaError}
+          <p class="mb-2 text-xs text-text-muted" role="status">Model limits could not be loaded.</p>
+        {:else}
+          <div class="mb-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by context window">
+            <span class="mr-1 text-xs font-medium text-text-muted">Context window</span>
+            {#each [[null, models.length] as const, ...contextGroups] as [window, count] (window)}
+              <button
+                type="button"
+                aria-pressed={activeContextFilter === window}
+                onclick={() => (contextFilter = window)}
+                class="rounded-md border px-2 py-0.5 text-xs transition-colors {activeContextFilter === window ? 'border-brand-500/50 bg-brand-500/10 text-text-main' : 'border-border bg-surface text-text-muted hover:text-text-main'}"
+                title={window ? `${window.toLocaleString()} tokens` : undefined}
+              >
+                {window === null ? 'All' : window === 0 ? 'Unknown' : formatTokenAmount(window)}
+                <span class="ml-0.5 tabular-nums text-text-muted">{count}</span>
+              </button>
+            {/each}
+          </div>
+        {/if}
         <div class="flex flex-col gap-1 max-h-[55vh] overflow-y-auto sm:max-h-[350px]">
-          {#each models as model, idx}
-            {@const caps = getModelCaps(model)}
+          {#each visibleRows as { model, idx, meta } (idx)}
+            {@const caps = meta ?? getModelCaps(model)}
             <div
               class="group flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1 transition-colors {draggedIdx === idx ? 'opacity-40 bg-brand-500/10' : dragOverIdx === idx ? 'border-2 border-brand-500 bg-brand-500/5' : 'bg-black/[0.02] hover:bg-black/[0.04] dark:bg-white/[0.02] dark:hover:bg-white/[0.04]'}"
-              draggable="true"
+              draggable={activeContextFilter === null}
               ondragstart={(e) => handleDragStart(e, idx)}
               ondragover={(e) => handleDragOver(e, idx)}
               ondragleave={() => handleDragLeave(idx)}
               ondrop={(e) => handleDrop(e, idx)}
               ondragend={handleDragEnd}
             >
-              <GripVertical class="w-3.5 h-3.5 text-text-muted cursor-grab active:cursor-grabbing shrink-0" />
+              {#if activeContextFilter === null}
+                <GripVertical class="w-3.5 h-3.5 text-text-muted cursor-grab active:cursor-grabbing shrink-0" />
+              {/if}
               <span class="text-[10px] font-medium text-text-muted w-3 text-center shrink-0">{idx + 1}</span>
               {#if editingIdx === idx}
                 <input
@@ -774,6 +826,12 @@
                   </code>
                 </div>
               {/if}
+              {#if meta?.contextWindow || meta?.maxOutput}
+                <span class="shrink-0 text-[10px] tabular-nums text-text-muted" title={`Context: ${meta.contextWindow || 'unknown'} tokens ? Max output: ${meta.maxOutput || 'unknown'} tokens`}>
+                  {meta.contextWindow ? `${fmtCompactTokens(meta.contextWindow)} ctx` : ''}
+                  {meta.maxOutput ? `${fmtCompactTokens(meta.maxOutput)} out` : ''}
+                </span>
+              {/if}
               {#if caps.vision}
                 <span class="inline-flex shrink-0" title="Vision — Supports image input">
                   <Eye class="w-3 h-3 text-blue-500" />
@@ -784,6 +842,7 @@
                   <Brain class="w-3 h-3 text-amber-500" />
                 </span>
               {/if}
+              {#if activeContextFilter === null}
               <div class="flex shrink-0 items-center gap-0.5">
                 <button
                   type="button"
@@ -804,6 +863,7 @@
                   <ArrowDown class="w-3 h-3" />
                 </button>
               </div>
+              {/if}
               <button
                 type="button"
                 onclick={() => removeModel(idx)}

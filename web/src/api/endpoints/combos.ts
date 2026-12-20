@@ -46,8 +46,9 @@ const combosEndpoints = {
       { method: 'POST' },
     ),
   /** Everything the combo editor's sort dropdown knows about each model. */
-  getModelMeta: () =>
-    request<{
+  getModelMeta: (models: string[] = []) => {
+    const query = new URLSearchParams(models.map((model) => ['model', model]))
+    return request<{
       meta: Record<
         string,
         {
@@ -57,13 +58,15 @@ const combosEndpoints = {
           totalMs: number
           samples: number
           contextWindow: number
+          maxOutput?: number
           kind: string
           vision: boolean
           reasoning: boolean
           audioInput: boolean
         }
       >
-    }>('/api/models/meta'),
+    }>(query.size ? `/api/models/meta?${query}` : '/api/models/meta')
+  },
 
   /**
    * Playground: a turn taken through the gateway's own dispatch, from the
