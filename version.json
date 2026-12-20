@@ -1,4 +1,4 @@
 {
-    "latestVersion":  "1.4.0",
-    "releaseNotes":  "OpenCode Free can now be disabled or re-enabled in Providers. While disabled, its models are hidden from discovery and the combo picker, skipped in existing combos, and unavailable for direct requests. OpenCode Go and OpenCode Zen are unaffected."
+    "latestVersion":  "1.5.0",
+    "releaseNotes":  "Improved model context window and max output detection without guessing: feeds now parse Gemini, vLLM, and OpenRouter limit fields (ignoring max_tokens), cross-provider matching stays conservative and rejects conflicts, and detected limits persist alongside their source while keeping operator overrides. Fabricated max output values above 50% of context are treated as unknown for display, grouping, and clamping without modifying raw data. Combo modals now group models by context ladder (<=64K, 128K, 200-256K, 400-512K, 1M, 2M+, Unknown) while showing exact numbers and the limiting model, and allow manual context entry for Unknown models in both the draft list and the Add Models Manually picker."
 }
