@@ -168,3 +168,22 @@ func TestDeclaredModelFormatsFromFeed(t *testing.T) {
 		t.Fatalf("parsed live model = %+v", got)
 	}
 }
+
+func TestParseModelsFeedUnambiguousLimitNames(t *testing.T) {
+	for _, tc := range []struct {
+		body            string
+		id              string
+		context, output int
+	}{
+		{`{"models":[{"name":"models/gemini-example","inputTokenLimit":1048576,"output_token_limit":65536}]}`, "models/gemini-example", 1048576, 65536},
+		{`{"data":[{"id":"vllm","max_model_len":131072,"max_tokens":1024}]}`, "vllm", 131072, 0},
+		{`{"data":[{"id":"openrouter","context_window":200000,"topProvider":{"maxCompletionTokens":16000}}]}`, "openrouter", 200000, 16000},
+		{`{"data":[{"id":"nested","top_provider":{"n_ctx":128000,"limit":{"output":8192}}}]}`, "nested", 128000, 8192},
+		{`{"data":[{"id":"free-ai","max_tokens":128000,"maxTokens":65536}]}`, "free-ai", 0, 0},
+	} {
+		got := parseModelsFeedLiveModels([]byte(tc.body))
+		if len(got) != 1 || got[0].ID != tc.id || got[0].ContextLength != tc.context || got[0].MaxOutput != tc.output || got[0].LimitsAuthoritative != (tc.context > 0 || tc.output > 0) {
+			t.Errorf("%s: got %+v", tc.id, got)
+		}
+	}
+}

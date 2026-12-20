@@ -73,7 +73,7 @@ func contextAllowance(limit, modelWindow, modelMaxOutput, declaredOutput int) (w
 	if limit > 0 && (window == 0 || limit < window) {
 		window = limit
 	}
-	reservedOutput = modelMaxOutput
+	reservedOutput = providers.TrustedMaxOutput(modelWindow, modelMaxOutput)
 	if declaredOutput > 0 && (reservedOutput == 0 || declaredOutput < reservedOutput) {
 		reservedOutput = declaredOutput
 	}
@@ -249,5 +249,5 @@ func numberField(req map[string]any, name string) (int, bool) {
 // the window the client was told about are the same numbers.
 func modelContextLimits(provider, model string) (window, maxOutput int) {
 	caps := providers.GetCapabilitiesDetailForModel(provider, model)
-	return caps.ContextWindow, caps.MaxOutput
+	return caps.ContextWindow, providers.TrustedMaxOutput(caps.ContextWindow, caps.MaxOutput)
 }

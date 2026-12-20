@@ -242,6 +242,7 @@ func SetupDashboardRoutes(r chi.Router, repo *db.Repo, chatH *chat.ChatHandler) 
 	r.Post("/api/combos/{id}/smart/preview", dashH.HandleComboSmartPreview)
 	r.Post("/api/combos/{id}/smart/load", dashH.HandleComboSmartLoad)
 	r.Get("/api/models/meta", dashH.HandleGetModelMeta)
+	r.Put("/api/models/meta/context", dashH.HandleSetComboModelContext)
 	// Playground: one chat turn from the dashboard through the engine's own
 	// dispatch. Registered here as well as in dashboard.RegisterRoutes, because
 	// that table is mounted by tests only (see the note on models/meta above).

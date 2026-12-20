@@ -1,5 +1,6 @@
 import type { Combo, ProviderConnection, ProviderNode } from '../../../api/client'
 import { getModelCaps, getModelKind, getModelsByProviderId, PROVIDER_ID_TO_ALIAS } from '../../../lib/models'
+import { trustedMaxOutput } from './types'
 import { PROVIDER_CATALOG, isChatProvider } from '../../../lib/providers'
 import { parseSearchQuery, matchesSearch } from '../../../lib/modelSearchFilter'
 
@@ -111,12 +112,13 @@ export async function fetchLiveProviderModels(
 export function liveModelCaps(model: LiveCatalogEntry): PickerModel['caps'] {
   const id = model.id || model.slug || model.model || ''
   const fallback = getModelCaps(id)
+  const rawOut = model.maxOutput ? trustedMaxOutput(model.contextLength, model.maxOutput) : 0
   return {
     vision: model.isVL ?? fallback.vision,
     audioInput: fallback.audioInput,
     reasoning: model.isReasoning ?? fallback.reasoning,
     ...(model.contextLength ? { contextWindow: model.contextLength } : {}),
-    ...(model.maxOutput ? { maxOutput: model.maxOutput } : {}),
+    ...(rawOut > 0 ? { maxOutput: rawOut } : {}),
     ...(model.thinking_levels?.length ? { thinking_levels: model.thinking_levels } : {}),
   }
 }
@@ -168,7 +170,18 @@ export interface PickerExtras {
   devinCliDisabled?: boolean
   openCodeDisabled?: boolean
   modelAliases?: Record<string, string>
-  customModels?: Array<{ providerAlias?: string; id: string; name?: string; type?: string }>
+  customModels?: Array<{
+    providerAlias?: string
+    id: string
+    name?: string
+    type?: string
+    contextWindow?: number
+    maxOutput?: number
+    detectedLimits?: {
+      context?: { tokens?: number }
+      output?: { tokens?: number }
+    }
+  }>
   disabledModels?: Record<string, string[]>
   /** Deprecations keyed "<provider>/<model>", from /api/models/deprecations. */
   deprecations?: Record<string, unknown>
@@ -296,11 +309,18 @@ export function resolveModelPickerGroups(
     for (const m of visibleCustoms) {
       if (seenModelIds.has(m.id)) continue
       seenModelIds.add(m.id)
+      const baseCaps = getModelCaps(m.id)
+      const ctx = m.contextWindow && m.contextWindow > 0 ? m.contextWindow : (m.detectedLimits?.context?.tokens || 0)
+      const out = trustedMaxOutput(ctx, m.maxOutput && m.maxOutput > 0 ? m.maxOutput : (m.detectedLimits?.output?.tokens || 0))
       models.push({
         id: m.id,
         name: m.name || m.id,
         value: `${alias}/${m.id}`,
-        caps: getModelCaps(m.id),
+        caps: {
+          ...baseCaps,
+          ...(ctx > 0 ? { contextWindow: ctx } : {}),
+          ...(out > 0 ? { maxOutput: out } : {}),
+        },
         deprecated: isDeprecated(m.id),
       })
     }
@@ -351,15 +371,24 @@ export function resolveModelPickerGroups(
 
     const registeredCustom = (extras.customModels || [])
       .filter((m) => m.providerAlias === node.id && m.id)
-      .map((m) => ({
-        id: m.id,
-        name: m.name || m.id,
-        value: `${nodePrefix}/${m.id}`,
-        caps: getModelCaps(m.id),
-        deprecated: Boolean(
-          extras.deprecations?.[`${node.id.toLowerCase()}/${m.id.toLowerCase()}`]
-        ),
-      }))
+      .map((m) => {
+        const baseCaps = getModelCaps(m.id)
+        const ctx = m.contextWindow && m.contextWindow > 0 ? m.contextWindow : (m.detectedLimits?.context?.tokens || 0)
+        const out = trustedMaxOutput(ctx, m.maxOutput && m.maxOutput > 0 ? m.maxOutput : (m.detectedLimits?.output?.tokens || 0))
+        return {
+          id: m.id,
+          name: m.name || m.id,
+          value: `${nodePrefix}/${m.id}`,
+          caps: {
+            ...baseCaps,
+            ...(ctx > 0 ? { contextWindow: ctx } : {}),
+            ...(out > 0 ? { maxOutput: out } : {}),
+          },
+          deprecated: Boolean(
+            extras.deprecations?.[`${node.id.toLowerCase()}/${m.id.toLowerCase()}`]
+          ),
+        }
+      })
 
     // providerNodes lists every node; ones with a connection row are usable as
     // picker values (matches upstream activeProviders, which holds all

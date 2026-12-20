@@ -78,6 +78,7 @@
   let showModelPicker = $state(false)
   let modelPickerTarget = $state<'combo' | 'vision' | 'audio' | 'judge' | 'router'>('combo')
   let policyCombo = $state<Combo | null>(null)
+  let metaRefreshKey = $state(0)
 
   // Confirm Delete Modal state (upstream confirmState parity). Carries the ids
   // to remove.
@@ -773,6 +774,7 @@ async function handleSetContextWindow(combo: Combo, contextWindow: number) {
     onSave={handleSaveCombo}
     onOpenModelPicker={() => openModelPicker('combo')}
     onUpdateModels={(newModels) => (modalModels = newModels)}
+    {metaRefreshKey}
   />
 {/key}
 
@@ -787,6 +789,7 @@ async function handleSetContextWindow(combo: Combo, contextWindow: number) {
   {addedModelValues}
   onSelect={handleSelectModel}
   onDeselect={handleDeselectModel}
+  onContextUpdated={() => (metaRefreshKey += 1)}
   onClose={() => (showModelPicker = false)}
 />
 

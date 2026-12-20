@@ -1,10 +1,14 @@
 package dashboard
 
 import (
+	json "encoding/json/v2"
 	"net/http"
+	"strconv"
 	"strings"
 
+	"niner/proxy/internal/db"
 	"niner/proxy/internal/handlerutil"
+	"niner/proxy/internal/log"
 	"niner/proxy/internal/providers"
 )
 
@@ -28,8 +32,10 @@ type ModelMeta struct {
 	// than as slow.
 	Samples int64 `json:"samples"`
 	// ContextWindow is the declared window, or 0 when nothing declared one.
-	ContextWindow int `json:"contextWindow"`
-	MaxOutput     int `json:"maxOutput,omitempty"`
+	ContextWindow   int                   `json:"contextWindow"`
+	MaxOutput       int                   `json:"maxOutput,omitempty"`
+	ContextEvidence *providers.ModelLimit `json:"contextEvidence,omitempty"`
+	OutputEvidence  *providers.ModelLimit `json:"outputEvidence,omitempty"`
 	// Kind is the declared service kind ("llm", "embedding", "image", ...),
 	// or "" when unknown. An unknown kind sorts with chat rather than last: a
 	// custom model whose kind the catalog has not learned is still a chat
@@ -71,6 +77,7 @@ func (h *DashboardHandler) HandleGetModelMeta(w http.ResponseWriter, r *http.Req
 	}
 
 	out := make(map[string]ModelMeta)
+	customRows := make(map[string]*db.CustomModel)
 
 	// 1. The latency ring, keyed by the provider the gateway recorded.
 	for _, a := range aggs {
@@ -89,6 +96,7 @@ func (h *DashboardHandler) HandleGetModelMeta(w http.ResponseWriter, r *http.Req
 			continue
 		}
 		key := cm.ProviderAlias + "|" + cm.ID
+		customRows[key] = cm
 		entry := out[key]
 		entry.Provider, entry.Model = cm.ProviderAlias, cm.ID
 		if cm.ContextWindow > 0 {
@@ -150,6 +158,12 @@ func (h *DashboardHandler) HandleGetModelMeta(w http.ResponseWriter, r *http.Req
 			providersByPrefix[prefix] = provider
 		}
 		aliases, _ := h.Repo.GetModelAliases()
+		index := providers.SnapshotModelLimits()
+		overrides, err := h.Repo.GetKVScopeContext(r.Context(), comboModelContextScope)
+		if err != nil {
+			handlerutil.WriteJSONError(w, http.StatusInternalServerError, "could not load model context overrides")
+			return
+		}
 		for _, member := range members {
 			provider, model, qualified := strings.Cut(member, "/")
 			key := strings.Replace(member, "/", "|", 1)
@@ -164,7 +178,11 @@ func (h *DashboardHandler) HandleGetModelMeta(w http.ResponseWriter, r *http.Req
 				canonical = node
 			}
 			entry := prefixed[provider+"|"+model]
-			for _, spelling := range []string{canonical, providers.GetProviderAlias(canonical)} {
+			var custom *db.CustomModel
+			for _, spelling := range []string{provider, canonical, providers.GetProviderAlias(canonical)} {
+				if custom == nil {
+					custom = customRows[spelling+"|"+model]
+				}
 				other := prefixed[spelling+"|"+model]
 				if entry.Samples == 0 {
 					entry.Samples, entry.TTFTMs, entry.TotalMs = other.Samples, other.TTFTMs, other.TotalMs
@@ -182,13 +200,30 @@ func (h *DashboardHandler) HandleGetModelMeta(w http.ResponseWriter, r *http.Req
 				entry.Reasoning = entry.Reasoning || other.Reasoning
 				entry.AudioInput = entry.AudioInput || other.AudioInput
 			}
-			window, output := providers.DeclaredModelTokenLimits(canonical, model)
-			if entry.ContextWindow == 0 {
-				entry.ContextWindow = window
+			evidence, ambiguous := index.Resolve(canonical, model)
+			if custom != nil {
+				evidence = mergeDetectedModelLimits(evidence, custom.DetectedLimits, ambiguous)
+				if evidence.Context.Tokens > 0 || evidence.Output.Tokens > 0 || custom.DetectedLimits != nil {
+					if err := h.Repo.SaveDetectedModelLimits(r.Context(), custom, evidence); err != nil {
+						log.WarnCtx(r.Context(), "models", "could not save detected limits", "model", member, "err", err)
+					}
+				}
 			}
-			if entry.MaxOutput == 0 {
-				entry.MaxOutput = output
+			manual, _ := strconv.Atoi(overrides[canonical+"|"+model])
+			if manual > 0 {
+				entry.ContextWindow = manual
 			}
+			if override := providers.LookupModelCapsOverride(canonical, model); override != nil {
+				if override.ContextWindow != nil {
+					entry.ContextWindow = *override.ContextWindow
+				}
+				if override.MaxOutput != nil {
+					entry.MaxOutput = *override.MaxOutput
+				}
+			}
+			entry.ContextWindow, entry.ContextEvidence = modelLimitMeta(entry.ContextWindow, evidence.Context)
+			entry.MaxOutput, entry.OutputEvidence = modelLimitMeta(entry.MaxOutput, evidence.Output)
+			sanitizeModelMetaLimits(&entry)
 			caps := providers.GetCapabilitiesForModel(canonical, model)
 			entry.Vision = entry.Vision || caps.Vision
 			entry.Reasoning = entry.Reasoning || caps.Reasoning
@@ -200,7 +235,154 @@ func (h *DashboardHandler) HandleGetModelMeta(w http.ResponseWriter, r *http.Req
 			selected[key] = entry
 		}
 		prefixed = selected
+	} else {
+		var index *providers.ModelLimitIndex
+		for key, entry := range prefixed {
+			if entry.ContextWindow > 0 {
+				entry.ContextEvidence = &providers.ModelLimit{Tokens: entry.ContextWindow, Source: "operator"}
+			}
+			if entry.MaxOutput > 0 {
+				entry.OutputEvidence = &providers.ModelLimit{Tokens: entry.MaxOutput, Source: "operator"}
+			}
+			if entry.ContextWindow == 0 || entry.MaxOutput == 0 {
+				if index == nil {
+					snap := providers.SnapshotModelLimits()
+					index = &snap
+				}
+				evidence, ambiguous := index.Resolve(entry.Provider, entry.Model)
+				if custom := customRows[entry.Provider+"|"+entry.Model]; custom != nil {
+					evidence = mergeDetectedModelLimits(evidence, custom.DetectedLimits, ambiguous)
+				}
+				if entry.ContextWindow == 0 && evidence.Context.Tokens > 0 {
+					entry.ContextWindow = evidence.Context.Tokens
+					ctx := evidence.Context
+					entry.ContextEvidence = &ctx
+				}
+				if entry.MaxOutput == 0 && evidence.Output.Tokens > 0 {
+					entry.MaxOutput = evidence.Output.Tokens
+					outLimit := evidence.Output
+					entry.OutputEvidence = &outLimit
+				}
+			}
+			prefixed[key] = entry
+		}
+		if overrides, oerr := h.Repo.GetKVScopeContext(r.Context(), comboModelContextScope); oerr == nil {
+			for k, raw := range overrides {
+				manual, _ := strconv.Atoi(raw)
+				if manual <= 0 {
+					continue
+				}
+				provider, model, ok := strings.Cut(k, "|")
+				if !ok {
+					continue
+				}
+				spellings := []string{provider}
+				if alias := providers.GetProviderAlias(provider); alias != "" && alias != provider {
+					spellings = append(spellings, alias)
+				}
+				if prefix, ok := prefixMap[provider]; ok && prefix != "" && prefix != provider {
+					spellings = append(spellings, prefix)
+				}
+				for _, sp := range spellings {
+					spKey := sp + "|" + model
+					entry := prefixed[spKey]
+					if entry.Provider == "" {
+						entry.Provider, entry.Model = provider, model
+					}
+					entry.ContextWindow = manual
+					entry.ContextEvidence = &providers.ModelLimit{Tokens: manual, Source: "operator"}
+					prefixed[spKey] = entry
+				}
+			}
+		}
+		for key, entry := range prefixed {
+			if override := providers.LookupModelCapsOverride(entry.Provider, entry.Model); override != nil {
+				if override.ContextWindow != nil {
+					entry.ContextWindow = *override.ContextWindow
+					entry.ContextEvidence = &providers.ModelLimit{Tokens: *override.ContextWindow, Source: "operator"}
+				}
+				if override.MaxOutput != nil {
+					entry.MaxOutput = *override.MaxOutput
+					entry.OutputEvidence = &providers.ModelLimit{Tokens: *override.MaxOutput, Source: "operator"}
+				}
+				prefixed[key] = entry
+			}
+		}
+		for key, entry := range prefixed {
+			sanitizeModelMetaLimits(&entry)
+			prefixed[key] = entry
+		}
 	}
 
 	handlerutil.WriteJSON(w, http.StatusOK, map[string]any{"meta": prefixed})
+}
+
+func sanitizeModelMetaLimits(entry *ModelMeta) {
+	if !providers.IsPlausibleMaxOutput(entry.ContextWindow, entry.MaxOutput) {
+		entry.MaxOutput = 0
+		entry.OutputEvidence = nil
+	}
+}
+
+const comboModelContextScope = "comboModelContext"
+
+func modelLimitMeta(manual int, detected providers.ModelLimit) (int, *providers.ModelLimit) {
+	if manual > 0 {
+		return manual, &providers.ModelLimit{Tokens: manual, Source: "operator"}
+	}
+	if detected.Tokens > 0 {
+		return detected.Tokens, &detected
+	}
+	return 0, nil
+}
+
+func mergeDetectedModelLimits(current providers.ModelLimitEvidence, stored *providers.ModelLimitEvidence, ambiguous [2]bool) providers.ModelLimitEvidence {
+	if stored == nil {
+		return current
+	}
+	merge := func(now, previous providers.ModelLimit, conflict bool) providers.ModelLimit {
+		if now.Source != "provider-feed" && previous.Source == "provider-feed" {
+			return previous
+		}
+		if now.Tokens == 0 && !conflict {
+			return previous
+		}
+		return now
+	}
+	return providers.ModelLimitEvidence{
+		Context: merge(current.Context, stored.Context, ambiguous[0]),
+		Output:  merge(current.Output, stored.Output, ambiguous[1]),
+	}
+}
+
+// HandleSetComboModelContext stores an explicit context limit for the combo
+// editor without registering the model or changing dispatch budgets.
+func (h *DashboardHandler) HandleSetComboModelContext(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Model         string `json:"model"`
+		ContextWindow int    `json:"contextWindow"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+	if err := json.UnmarshalRead(r.Body, &body); err != nil || body.ContextWindow < 1 || body.ContextWindow > providers.ModelCapsOverrideMaxTokens {
+		handlerutil.WriteJSONError(w, http.StatusBadRequest, "enter a positive context window up to 10,000,000 tokens")
+		return
+	}
+	provider, model, ok := strings.Cut(strings.TrimSpace(body.Model), "/")
+	if !ok {
+		aliases, _ := h.Repo.GetModelAliases()
+		provider, model, ok = strings.Cut(aliases[body.Model], "/")
+	}
+	if !ok || provider == "" || model == "" || strings.Contains(provider, "|") {
+		handlerutil.WriteJSONError(w, http.StatusBadRequest, "a provider/model ID is required")
+		return
+	}
+	canonical := providers.ResolveAlias(provider)
+	if node, _, err := h.Repo.GetProviderNodeByPrefix(provider); err == nil && node != nil {
+		canonical = node.ID
+	}
+	if err := h.Repo.SetKVContext(r.Context(), comboModelContextScope, canonical+"|"+model, strconv.Itoa(body.ContextWindow)); err != nil {
+		handlerutil.WriteJSONError(w, http.StatusInternalServerError, "could not save context window")
+		return
+	}
+	handlerutil.WriteJSON(w, http.StatusOK, map[string]any{"contextWindow": body.ContextWindow})
 }

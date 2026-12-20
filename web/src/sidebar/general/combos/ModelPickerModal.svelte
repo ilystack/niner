@@ -22,6 +22,8 @@
   import { emailPrivacy, formatEmailLabel } from '../../../lib/privacy'
   import { parseSearchQuery } from '../../../lib/modelSearchFilter'
   import { pushEscapeHandler } from '../../../lib/ui/escapeStack'
+  import { formatTokenAmount, parseTokenAmount } from '../../../lib/tokenUnits'
+  import { formatLimitEvidence, metaLookup, type LimitEvidence, type ModelMetaMap } from './types'
 
   interface Props {
     isOpen: boolean
@@ -38,6 +40,7 @@
     addedModelValues?: string[]
     onSelect: (modelValue: string) => void
     onDeselect?: (modelValue: string) => void
+    onContextUpdated?: () => void
     onClose: () => void
   }
 
@@ -55,6 +58,7 @@
     addedModelValues = [],
     onSelect,
     onDeselect,
+    onContextUpdated,
     onClose,
   }: Props = $props()
 
@@ -72,7 +76,7 @@
   $effect(() => {
     if (!isOpen) return
     void fetchLiveProviderModels(connections, LIVE_CATALOG_PROVIDERS, (id) =>
-      api.getConnectionModels(id)
+      api.getConnectionModels(id, target === 'combo')
     ).then((next) => {
       liveModels = next
     })
@@ -82,9 +86,101 @@
   let fetchedExtras = $state<ResolvedPickerExtras>(cachedPickerExtras ?? EMPTY_PICKER_EXTRAS)
   let settingsReady = $state(false)
 
+  // Combo picker context metadata & inline manual entry (DB/cache only — never fetches upstream).
+  let pickerMeta = $state<ModelMetaMap | null>(null)
+  let loadingPickerMeta = $state(false)
+  let pickerMetaRevision = $state(0)
+  let editingContext = $state<{ groupId: string; model: string } | null>(null)
+  let contextDraft = $state('')
+  let contextSaveError = $state('')
+  let savingContext = $state(false)
+
+  $effect(() => {
+    if (!isOpen || target !== 'combo') return
+    void pickerMetaRevision
+    let cancelled = false
+    loadingPickerMeta = true
+    void api.getModelMeta()
+      .then((res) => {
+        if (!cancelled) pickerMeta = res.meta
+      })
+      .catch(() => {
+        if (!cancelled) pickerMeta = {}
+      })
+      .finally(() => {
+        if (!cancelled) loadingPickerMeta = false
+      })
+    return () => {
+      cancelled = true
+    }
+  })
+
+  function candidateContext(model: { value: string; caps: { contextWindow?: number } }): {
+    window: number
+    evidence?: LimitEvidence
+  } {
+    const meta = metaLookup(model.value, pickerMeta ?? undefined)
+    if (meta?.contextWindow && meta.contextWindow > 0) {
+      return { window: meta.contextWindow, evidence: meta.contextEvidence }
+    }
+    if (model.caps.contextWindow && model.caps.contextWindow > 0) {
+      return { window: model.caps.contextWindow }
+    }
+    return { window: 0 }
+  }
+
+  function startContextEdit(groupId: string, model: string) {
+    editingContext = { groupId, model }
+    contextDraft = ''
+    contextSaveError = ''
+  }
+
+  async function saveCandidateContext(model: string) {
+    const tokens = parseTokenAmount(contextDraft)
+    if (!tokens || tokens > 10_000_000) {
+      contextSaveError = 'Enter a context window from 1 to 10M tokens.'
+      return
+    }
+    savingContext = true
+    contextSaveError = ''
+    try {
+      await api.setComboModelContext(model, tokens)
+      const slash = model.indexOf('/')
+      const key = slash > 0 ? `${model.slice(0, slash)}|${model.slice(slash + 1)}` : model
+      const prev = pickerMeta?.[key]
+      pickerMeta = {
+        ...(pickerMeta ?? {}),
+        [key]: {
+          provider: prev?.provider ?? (slash > 0 ? model.slice(0, slash) : ''),
+          model: prev?.model ?? (slash > 0 ? model.slice(slash + 1) : model),
+          ttftMs: prev?.ttftMs ?? 0,
+          totalMs: prev?.totalMs ?? 0,
+          samples: prev?.samples ?? 0,
+          contextWindow: tokens,
+          maxOutput: prev?.maxOutput,
+          contextEvidence: { source: 'operator' },
+          outputEvidence: prev?.outputEvidence,
+          kind: prev?.kind ?? '',
+          vision: prev?.vision ?? false,
+          reasoning: prev?.reasoning ?? false,
+          audioInput: prev?.audioInput ?? false,
+        },
+      }
+      editingContext = null
+      pickerMetaRevision += 1
+      onContextUpdated?.()
+    } catch (error) {
+      contextSaveError = error instanceof Error ? error.message : 'Could not save context window.'
+    } finally {
+      savingContext = false
+    }
+  }
+
   $effect(() => {
     if (isOpen) {
       searchQuery = ''
+      editingContext = null
+      contextSaveError = ''
       let cancelled = false
       // Upstream parity (ComboFormModal fetchModalData): aliases drive
       // passthrough + custom-node rows; customs/disabled complete the merge.
@@ -277,17 +373,86 @@
             </div>
             <div class="flex flex-wrap gap-1.5">
               {#each group.models as model (model.value)}
-                <ModelPill
-                  label={model.name}
-                  value={model.value}
-                  isAdded={addedModelValues.includes(model.value)}
-                  vision={model.caps.vision}
-                  reasoning={model.caps.reasoning}
-                  deprecated={model.deprecated}
-                  onToggle={handleToggle}
-                />
+                {#if target === 'combo'}
+                  {@const ctx = candidateContext(model)}
+                  <div class="inline-flex items-center gap-0.5">
+                    <ModelPill
+                      label={model.name}
+                      value={model.value}
+                      isAdded={addedModelValues.includes(model.value)}
+                      vision={model.caps.vision}
+                      reasoning={model.caps.reasoning}
+                      deprecated={model.deprecated}
+                      onToggle={handleToggle}
+                    />
+                    {#if model.id.startsWith('__placeholder__')}
+                    {:else if ctx.window > 0}
+                      <span
+                        class="text-[10px] tabular-nums text-text-muted px-0.5"
+                        title={formatLimitEvidence(ctx.evidence) || `${ctx.window.toLocaleString()} tokens`}
+                      >
+                        {formatTokenAmount(ctx.window)}
+                      </span>
+                    {:else if !loadingPickerMeta}
+                      <button
+                        type="button"
+                        aria-label={'Set context for ' + model.value}
+                        onclick={() => startContextEdit(group.id, model.value)}
+                        class="rounded px-1 py-0.5 text-[10px] text-brand-500 hover:bg-brand-500/10 hover:underline cursor-pointer"
+                        title="Context unknown — set manually"
+                      >
+                        Unknown
+                      </button>
+                    {/if}
+                  </div>
+                {:else}
+                  <ModelPill
+                    label={model.name}
+                    value={model.value}
+                    isAdded={addedModelValues.includes(model.value)}
+                    vision={model.caps.vision}
+                    reasoning={model.caps.reasoning}
+                    deprecated={model.deprecated}
+                    onToggle={handleToggle}
+                  />
+                {/if}
               {/each}
             </div>
+            {#if target === 'combo' && editingContext?.groupId === group.id}
+              {@const editModel = editingContext.model}
+              <form
+                class="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-border bg-surface-2 p-2"
+                onsubmit={(event) => {
+                  event.preventDefault()
+                  void saveCandidateContext(editModel)
+                }}
+              >
+                <span class="w-full font-mono text-[10px] text-text-muted truncate">{editModel}</span>
+                <input
+                  aria-label={'Context window for ' + editModel}
+                  placeholder="e.g. 128K or 1M"
+                  bind:value={contextDraft}
+                  class="min-w-0 flex-1 rounded border border-border bg-surface px-2 py-1 text-xs text-text-main focus:outline-none focus:border-brand-500"
+                />
+                <button
+                  type="submit"
+                  disabled={savingContext}
+                  class="rounded px-2 py-1 text-xs font-medium text-brand-500 hover:bg-brand-500/10 cursor-pointer disabled:opacity-50"
+                >
+                  Save context
+                </button>
+                <button
+                  type="button"
+                  onclick={() => (editingContext = null)}
+                  class="rounded px-2 py-1 text-xs text-text-muted hover:text-text-main cursor-pointer"
+                >
+                  Cancel
+                </button>
+                {#if contextSaveError}
+                  <p class="w-full text-xs text-red-500" role="alert">{contextSaveError}</p>
+                {/if}
+              </form>
+            {/if}
           </div>
         {/each}
 

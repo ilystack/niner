@@ -305,6 +305,14 @@ func (h *ChatHandler) resolveLiveCatalog(ctx context.Context, conn *models.Provi
 	return discovered
 }
 
+// CachedConnectionCatalog returns discovery results without fetching or refreshing.
+func CachedConnectionCatalog(conn *models.ProviderConnection, data *shared.ConnectionData) []LiveModel {
+	key := liveCatalogKey(conn.Provider, conn, data)
+	liveCatalogStore.mu.RLock()
+	defer liveCatalogStore.mu.RUnlock()
+	return liveCatalogStore.entries[key].models
+}
+
 func liveCatalogKey(providerID string, conn *models.ProviderConnection, connData *shared.ConnectionData) string {
 	seed := providerID
 	if psd := connData.ProviderSpecificData; psd != nil {

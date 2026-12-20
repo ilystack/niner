@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"niner/proxy/internal/handlers/chat"
+	"niner/proxy/internal/handlers/shared"
 	"niner/proxy/internal/handlerutil"
 	"niner/proxy/internal/providers"
 	"niner/proxy/internal/updater"
@@ -35,8 +36,34 @@ func (h *DashboardHandler) HandleGetConnectionModels(w http.ResponseWriter, r *h
 	// Cache-Control: no-store below is set by the JSON writers; the replay sets
 	// X-Models-Cache so a hit is visible in the network panel.
 	liveModelsCatalog.serve(w, r, id, func(cw http.ResponseWriter, cr *http.Request) {
+		if cr.URL.Query().Get("cached") == "1" {
+			h.writeCachedConnectionModels(cw, id)
+			return
+		}
 		h.writeConnectionModels(cw, cr, id)
 	})
+}
+
+func (h *DashboardHandler) writeCachedConnectionModels(w http.ResponseWriter, id string) {
+	conn, err := h.Repo.GetProviderConnectionByID(id)
+	if err != nil || conn == nil {
+		handlerutil.WriteJSONError(w, http.StatusNotFound, "connection not found")
+		return
+	}
+	var connectionData shared.ConnectionData
+	_ = json.Unmarshal([]byte(conn.Data), &connectionData)
+	items := make([]map[string]any, 0)
+	for _, model := range chat.CachedConnectionCatalog(conn, &connectionData) {
+		item := map[string]any{"id": model.ID, "name": model.Name}
+		if model.LimitsAuthoritative {
+			item["contextLength"], item["maxOutput"] = model.ContextLength, model.MaxOutput
+		}
+		if model.Capabilities != nil {
+			item["isReasoning"] = model.Capabilities.Thinking
+		}
+		items = append(items, item)
+	}
+	handlerutil.WriteJSON(w, http.StatusOK, map[string]any{"provider": conn.Provider, "connectionId": id, "models": items})
 }
 
 // writeConnectionModels is HandleGetConnectionModels with the connection id

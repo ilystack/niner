@@ -142,26 +142,7 @@ func parseModelsFeedLiveModels(body []byte) []LiveModel {
 			}
 		}
 
-		ctxLen := firstPositiveInt(entry, "context_length", "contextLength", "context_window", "contextWindow")
-		maxOut := firstPositiveInt(entry, "max_completion_tokens", "max_output_tokens", "maxOutputTokens", "maxOutput")
-		if top, ok := entry["top_provider"].(map[string]any); ok {
-			if ctxLen == 0 {
-				ctxLen = firstPositiveInt(top, "context_length", "contextLength")
-			}
-			if maxOut == 0 {
-				maxOut = firstPositiveInt(top, "max_completion_tokens", "maxOutputTokens")
-			}
-		}
-		// OpenCode's zen/go feeds state limits as limit.context / limit.output
-		// (the models.dev shape), not context_length.
-		if lim, ok := entry["limit"].(map[string]any); ok {
-			if ctxLen == 0 {
-				ctxLen = firstPositiveInt(lim, "context", "context_length", "contextLength")
-			}
-			if maxOut == 0 {
-				maxOut = firstPositiveInt(lim, "output", "max_output_tokens", "maxOutputTokens")
-			}
-		}
+		ctxLen, maxOut := providers.ParseFeedTokenLimits(entry)
 
 		out = append(out, LiveModel{
 			ID:                  id,

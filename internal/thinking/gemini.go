@@ -138,8 +138,8 @@ func geminiGenerationConfig(body map[string]any) map[string]any {
 // when absent or smaller. Port of ensureGeminiOutputFloor.
 func EnsureGeminiOutputFloor(body map[string]any, floor int, caps providers.Capabilities) {
 	limit := floor
-	if caps.MaxOutput > 0 && caps.MaxOutput < limit {
-		limit = caps.MaxOutput
+	if trusted := providers.TrustedMaxOutput(caps.ContextWindow, caps.MaxOutput); trusted > 0 && trusted < limit {
+		limit = trusted
 	}
 	gc := geminiGenerationConfig(body)
 	cur, ok := numberField(gc["maxOutputTokens"])

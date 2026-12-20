@@ -103,7 +103,7 @@ describe('model picker reads the live catalogue (#1556)', () => {
     async () => {
       const calls: string[] = []
 
-      await page.route('**/api/providers/*/models', async (route) => {
+      await page.route('**/api/providers/*/models?cached=1', async (route) => {
         calls.push(route.request().url())
         await route.fulfill({
           status: 200,
@@ -158,7 +158,7 @@ describe('model picker reads the live catalogue (#1556)', () => {
       // Serve a different catalogue per connection id: two active accounts
       // carry disjoint models plus one shared id; the inactive account carries
       // a model that must never surface.
-      await page.route('**/api/providers/*/models', async (route) => {
+      await page.route('**/api/providers/*/models?cached=1', async (route) => {
         const url = route.request().url()
         requested.push(url)
         const connId = url.split('/api/providers/')[1]?.split('/')[0] ?? ''

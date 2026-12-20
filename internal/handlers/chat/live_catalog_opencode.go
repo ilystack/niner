@@ -11,6 +11,7 @@ import (
 	"niner/proxy/internal/handlers/shared"
 	"niner/proxy/internal/handlerutil"
 	"niner/proxy/internal/models"
+	"niner/proxy/internal/providers"
 )
 
 const opencodeLiveCatalogURL = "https://opencode.ai/zen/v1/models"
@@ -87,12 +88,7 @@ func parseOpenCodeLiveModels(body []byte) []LiveModel {
 		}
 		seen[id] = true
 
-		ctxLen := 0
-		maxOut := 0
-		if lim, ok := m["limit"].(map[string]any); ok {
-			ctxLen = firstPositiveInt(lim, "context", "context_length")
-			maxOut = firstPositiveInt(lim, "output", "max_output")
-		}
+		ctxLen, maxOut := providers.ParseFeedTokenLimits(m)
 
 		caps := &LiveCapabilities{}
 		if c, ok := m["capabilities"].(map[string]any); ok {

@@ -5,6 +5,8 @@ import (
 	json "encoding/json/v2"
 	"fmt"
 	"strings"
+
+	"niner/proxy/internal/providers"
 )
 
 // mapKey is a helper type to avoid linter complaining about general map keys
@@ -72,13 +74,16 @@ func (r *Repo) GetModelAliases() (map[mapKey]string, error) {
 // so without these fields /v1/models had nothing better than a substring guess
 // or the 128k floor.
 type CustomModel struct {
-	ProviderAlias string          `json:"providerAlias"`
-	ID            string          `json:"id"`
-	Type          string          `json:"type"`
-	Name          string          `json:"name"`
-	Caps          map[string]bool `json:"caps"`
-	ContextWindow int             `json:"contextWindow,omitempty"`
-	MaxOutput     int             `json:"maxOutput,omitempty"`
+	StorageKey     string                        `json:"-"`
+	StoredJSON     string                        `json:"-"`
+	DetectedLimits *providers.ModelLimitEvidence `json:"detectedLimits,omitempty"`
+	ProviderAlias  string                        `json:"providerAlias"`
+	ID             string                        `json:"id"`
+	Type           string                        `json:"type"`
+	Name           string                        `json:"name"`
+	Caps           map[string]bool               `json:"caps"`
+	ContextWindow  int                           `json:"contextWindow,omitempty"`
+	MaxOutput      int                           `json:"maxOutput,omitempty"`
 	// ExtraBody is merged into every outbound request for this model (see
 	// chat.applyCustomExtraBody). Validated on save by ParseExtraBody.
 	ExtraBody jsontext.Value `json:"extraBody,omitempty"`
@@ -104,20 +109,22 @@ type CustomModel struct {
 // The row itself — ids, name, declared limits — always survives.
 func (cm *CustomModel) UnmarshalJSON(data []byte) error {
 	type row struct {
-		ProviderAlias   string         `json:"providerAlias"`
-		ID              string         `json:"id"`
-		Type            string         `json:"type"`
-		Name            string         `json:"name"`
-		Caps            jsontext.Value `json:"caps"`
-		ContextWindow   int            `json:"contextWindow,omitempty"`
-		MaxOutput       int            `json:"maxOutput,omitempty"`
-		ExtraBody       jsontext.Value `json:"extraBody,omitempty"`
-		UpstreamModelID string         `json:"upstreamModelId,omitempty"`
+		DetectedLimits  *providers.ModelLimitEvidence `json:"detectedLimits,omitempty"`
+		ProviderAlias   string                        `json:"providerAlias"`
+		ID              string                        `json:"id"`
+		Type            string                        `json:"type"`
+		Name            string                        `json:"name"`
+		Caps            jsontext.Value                `json:"caps"`
+		ContextWindow   int                           `json:"contextWindow,omitempty"`
+		MaxOutput       int                           `json:"maxOutput,omitempty"`
+		ExtraBody       jsontext.Value                `json:"extraBody,omitempty"`
+		UpstreamModelID string                        `json:"upstreamModelId,omitempty"`
 	}
 	var r row
 	if err := json.Unmarshal(data, &r); err != nil {
 		return err
 	}
+	cm.DetectedLimits = r.DetectedLimits
 	cm.ProviderAlias = r.ProviderAlias
 	cm.ID = r.ID
 	cm.Type = r.Type
@@ -188,6 +195,7 @@ func (r *Repo) GetCustomModels() ([]*CustomModel, error) {
 		if cm.ID == "" || cm.ProviderAlias == "" {
 			continue
 		}
+		cm.StorageKey, cm.StoredJSON = key, raw
 		out = append(out, &cm)
 	}
 	if err = rows.Err(); err != nil {

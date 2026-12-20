@@ -654,12 +654,70 @@ export type ModelMetaMap = Record<
     samples: number
     contextWindow: number
     maxOutput?: number
+    contextEvidence?: { source: string; provider?: string; model?: string }
+    outputEvidence?: { source: string; provider?: string; model?: string }
     kind: string
     vision: boolean
     reasoning: boolean
     audioInput: boolean
   }
 >
+
+export interface LimitEvidence {
+  source: string
+  provider?: string
+  model?: string
+}
+
+export type ContextTierKey = '2m+' | '1m' | '400-512k' | '200-256k' | '128k' | '<=64k' | 'unknown'
+
+export const CONTEXT_TIERS: ReadonlyArray<{ key: ContextTierKey; label: string; min: number }> = [
+  { key: '2m+', label: '2M+', min: 1_900_000 },
+  { key: '1m', label: '1M', min: 900_000 },
+  { key: '400-512k', label: '400–512K', min: 380_000 },
+  { key: '200-256k', label: '200–256K', min: 180_000 },
+  { key: '128k', label: '128K', min: 100_000 },
+  { key: '<=64k', label: '≤64K', min: 1 },
+  { key: 'unknown', label: 'Unknown', min: 0 },
+]
+
+/** Map an exact context window to its display ladder tier. Values between rungs
+ *  fall into the nearest lower tier instead of creating a new group. */
+export function contextTierFor(tokens: number | undefined | null): ContextTierKey {
+  if (!tokens || !Number.isFinite(tokens) || tokens <= 0) return 'unknown'
+  for (const tier of CONTEXT_TIERS) {
+    if (tier.key !== 'unknown' && tokens >= tier.min) return tier.key
+  }
+  return 'unknown'
+}
+
+export function contextTierLabel(key: ContextTierKey): string {
+  return CONTEXT_TIERS.find((t) => t.key === key)?.label ?? 'Unknown'
+}
+
+/** Reject fabricated catalog max output values (e.g. ~90% of context). Raw data
+ *  is never deleted; callers simply treat >50% of context as unknown. */
+export function isPlausibleMaxOutput(contextWindow: number | undefined | null, maxOutput: number | undefined | null): boolean {
+  if (!maxOutput || !Number.isFinite(maxOutput) || maxOutput <= 0) return false
+  if (contextWindow && Number.isFinite(contextWindow) && contextWindow > 0 && maxOutput * 2 > contextWindow) {
+    return false
+  }
+  return true
+}
+
+export function trustedMaxOutput(contextWindow: number | undefined | null, maxOutput: number | undefined | null): number {
+  return isPlausibleMaxOutput(contextWindow, maxOutput) ? (maxOutput as number) : 0
+}
+
+export function formatLimitEvidence(evidence?: LimitEvidence): string {
+  if (!evidence) return ''
+  if (evidence.source === 'operator') return 'Operator override'
+  const label = evidence.source === 'provider-feed' ? 'Provider feed'
+    : evidence.source === 'peer-feed' ? 'Matching model in another provider feed'
+    : evidence.source === 'catalog' ? 'Catalog match' : 'Registry match'
+  const id = [evidence.provider, evidence.model].filter(Boolean).join('/')
+  return id ? `${label} · ${id}` : label
+}
 
 // metaLookup splits a "provider/model" member into the key the map uses. A
 // member without a provider segment is looked up bare, so a hand-typed id

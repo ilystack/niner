@@ -239,16 +239,7 @@ func parseMiniMaxModelsFeed(body []byte) []LiveModel {
 		if strings.TrimSpace(id) == "" {
 			continue
 		}
-		ctxLen := firstPositiveInt(entry, "context_length", "contextLength", "context_window", "contextWindow")
-		maxOut := firstPositiveInt(entry, "max_completion_tokens", "max_output_tokens", "maxOutputTokens", "maxOutput")
-		if lim, ok := entry["limit"].(map[string]any); ok {
-			if ctxLen == 0 {
-				ctxLen = firstPositiveInt(lim, "context", "context_length", "contextLength")
-			}
-			if maxOut == 0 {
-				maxOut = firstPositiveInt(lim, "output", "max_output_tokens", "maxOutputTokens")
-			}
-		}
+		ctxLen, maxOut := providers.ParseFeedTokenLimits(entry)
 		out = append(out, LiveModel{
 			ID:                  id,
 			Name:                firstNonEmptyString(entry, "display_name", "name"),

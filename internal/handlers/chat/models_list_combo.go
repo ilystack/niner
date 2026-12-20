@@ -169,7 +169,7 @@ func (h *ChatHandler) comboSeatWindowRange(index comboIndex, seats []string, vis
 			continue
 		}
 		caps := h.comboSeatCapabilities(seat, cm)
-		minWindow, maxWindow, maxOutput = foldWindowRange(minWindow, maxWindow, maxOutput, caps.ContextWindow, caps.MaxOutput)
+		minWindow, maxWindow, maxOutput = foldWindowRange(minWindow, maxWindow, maxOutput, caps.ContextWindow, providers.TrustedMaxOutput(caps.ContextWindow, caps.MaxOutput))
 	}
 	return minWindow, maxWindow, maxOutput
 }

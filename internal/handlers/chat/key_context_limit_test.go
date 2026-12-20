@@ -94,6 +94,17 @@ func TestContextLimitLeavesASmallRequestAlone(t *testing.T) {
 	}
 }
 
+func TestContextAllowanceIgnoresSyntheticMaxOutput(t *testing.T) {
+	window, maxInput, reserved := contextAllowance(0, 1_048_576, 943_718, 0)
+	if window != 1_048_576 || reserved != 0 || maxInput != 1_048_576 {
+		t.Fatalf("synthetic 90%% maxOutput must not reserve window: window=%d maxInput=%d reserved=%d", window, maxInput, reserved)
+	}
+	window, maxInput, reserved = contextAllowance(0, 1_048_576, 65_536, 0)
+	if window != 1_048_576 || reserved != 65_536 || maxInput != 1_048_576-65_536 {
+		t.Fatalf("real maxOutput should still reserve: window=%d maxInput=%d reserved=%d", window, maxInput, reserved)
+	}
+}
+
 // TestContextLimitRefusesARequestThatCannotFit proves a request whose own turn
 // is over the ceiling is refused rather than sent over it.
 //

@@ -82,6 +82,11 @@ func (c *modelsCatalog) serve(
 	}
 	c.mu.Unlock()
 
+	if r.URL.Query().Get("cached") == "1" {
+		produce(w, r)
+		return
+	}
+
 	value, err, _ := c.flight.Do(connID, func() (any, error) {
 		// Re-check inside the flight: a caller that queued behind a completing
 		// fetch gets its body from the cache rather than a second upstream call.

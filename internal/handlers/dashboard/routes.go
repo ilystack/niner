@@ -3,6 +3,7 @@ package dashboard
 import (
 	"net/http"
 
+	"github.com/go-chi/chi/v5"
 	"niner/proxy/internal/auth"
 	"niner/proxy/internal/db"
 	"niner/proxy/internal/handlers/chat"
@@ -12,7 +13,6 @@ import (
 	"niner/proxy/internal/observ"
 	"niner/proxy/internal/resilience"
 	"niner/proxy/internal/semanticcache"
-	"github.com/go-chi/chi/v5"
 )
 
 // Default probe URLs for proxy pool health checks.
@@ -191,6 +191,7 @@ func RegisterRoutes(r chi.Router, h *DashboardHandler) {
 		r.Post("/combos/{id}/smart/preview", h.HandleComboSmartPreview)
 		r.Post("/combos/{id}/smart/load", h.HandleComboSmartLoad)
 		r.Get("/models/meta", h.HandleGetModelMeta)
+		r.Put("/models/meta/context", h.HandleSetComboModelContext)
 		// Playground: one chat turn from the dashboard through the engine's own
 		// dispatch (dashboard/playground.go).
 		r.Post("/playground/chat", h.HandlePlaygroundChat)

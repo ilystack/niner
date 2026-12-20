@@ -88,7 +88,7 @@ const nodesEndpoints = {
    * `thinking_levels`); compatible nodes answer with their own field names,
    * so the entry type stays open.
    */
-  getConnectionModels: (connectionId: string) =>
+  getConnectionModels: (connectionId: string, cachedOnly = false) =>
     request<{
       provider: string
       connectionId: string
@@ -110,7 +110,7 @@ const nodesEndpoints = {
             capabilities?: { vision?: boolean; reasoning?: boolean }
           }
       >
-    }>(`/api/providers/${encodeURIComponent(connectionId)}/models`),
+    }>(`/api/providers/${encodeURIComponent(connectionId)}/models${cachedOnly ? '?cached=1' : ''}`),
 }
 
 export default nodesEndpoints

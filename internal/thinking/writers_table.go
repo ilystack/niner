@@ -73,8 +73,8 @@ func applyOpenAIOutputFloor(c *writerCtx, lvl string) {
 		return
 	}
 	limit := floor
-	if c.caps.MaxOutput > 0 && c.caps.MaxOutput < limit {
-		limit = c.caps.MaxOutput
+	if trusted := providers.TrustedMaxOutput(c.caps.ContextWindow, c.caps.MaxOutput); trusted > 0 && trusted < limit {
+		limit = trusted
 	}
 	sent := false
 	for _, field := range []string{"max_tokens", "max_completion_tokens"} {
@@ -132,8 +132,8 @@ func applyOpenAIResponsesOutputFloor(c *writerCtx, lvl string) {
 		return
 	}
 	limit := floor
-	if c.caps.MaxOutput > 0 && c.caps.MaxOutput < limit {
-		limit = c.caps.MaxOutput
+	if trusted := providers.TrustedMaxOutput(c.caps.ContextWindow, c.caps.MaxOutput); trusted > 0 && trusted < limit {
+		limit = trusted
 	}
 	sent := false
 	for _, field := range []string{"max_output_tokens", "max_tokens"} {
@@ -201,8 +201,8 @@ func writeClaudeAdaptive(c *writerCtx) {
 // (the early return above).
 func ensureClaudeOutputFloor(body map[string]any, floor int, caps providers.Capabilities) {
 	limit := floor
-	if caps.MaxOutput > 0 && caps.MaxOutput < limit {
-		limit = caps.MaxOutput
+	if trusted := providers.TrustedMaxOutput(caps.ContextWindow, caps.MaxOutput); trusted > 0 && trusted < limit {
+		limit = trusted
 	}
 	sent := false
 	for _, field := range []string{"max_tokens", "max_completion_tokens", "max_output_tokens"} {

@@ -377,8 +377,8 @@ func TranslateOpenAIToGeminiWithSession(openaiBody []byte, sessionID string, api
 		if floor > 0 {
 			// Raise maxOutputTokens to the floor, never above caps.MaxOutput.
 			target := floor
-			if caps.MaxOutput > 0 && caps.MaxOutput < target {
-				target = caps.MaxOutput
+			if trusted := providers.TrustedMaxOutput(caps.ContextWindow, caps.MaxOutput); trusted > 0 && trusted < target {
+				target = trusted
 			}
 			if maxTokens == nil || *maxTokens < target {
 				maxTokens = &target

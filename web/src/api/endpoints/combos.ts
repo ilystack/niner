@@ -59,6 +59,8 @@ const combosEndpoints = {
           samples: number
           contextWindow: number
           maxOutput?: number
+          contextEvidence?: { source: string; provider?: string; model?: string }
+          outputEvidence?: { source: string; provider?: string; model?: string }
           kind: string
           vision: boolean
           reasoning: boolean
@@ -67,6 +69,12 @@ const combosEndpoints = {
       >
     }>(query.size ? `/api/models/meta?${query}` : '/api/models/meta')
   },
+
+  setComboModelContext: (model: string, contextWindow: number) =>
+    request<{ contextWindow: number }>('/api/models/meta/context', {
+      method: 'PUT',
+      body: JSON.stringify({ model, contextWindow }),
+    }),
 
   /**
    * Playground: a turn taken through the gateway's own dispatch, from the

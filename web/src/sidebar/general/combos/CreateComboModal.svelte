@@ -12,13 +12,18 @@
   import type { Combo, ComboRulesPreview, SmartRule } from '../../../api/client'
   import { api } from '../../../api/client'
   import { getModelCaps } from '../../../lib/models'
-  import { fmtCompactTokens, formatTokenAmount } from '../../../lib/tokenUnits'
+  import { parseTokenAmount } from '../../../lib/tokenUnits'
   import Button from '../../../lib/ui/Button.svelte'
   import Input from '../../../lib/ui/Input.svelte'
   import Modal from '../../../lib/ui/Modal.svelte'
   import {
     COMBO_SORT_OPTIONS,
+    CONTEXT_TIERS,
+    contextTierFor,
+    contextTierLabel,
+    formatLimitEvidence,
     metaLookup,
+    trustedMaxOutput,
     DEFAULT_SMART_RULE_MAX_MEMBERS,
     DEFAULT_FIRST_TOKEN_GRACE_SECONDS,
     graceMsToSeconds,
@@ -32,7 +37,7 @@
     smartRuleSummary,
     sortComboMembers
   } from './types'
-  import type { ComboSortKey, ModelMetaMap } from './types'
+  import type { ComboSortKey, ContextTierKey, ModelMetaMap } from './types'
 
   interface Props {
     isOpen: boolean
@@ -58,6 +63,7 @@
     ) => Promise<void> | void
     onOpenModelPicker: () => void
     onUpdateModels: (models: string[]) => void
+    metaRefreshKey?: number
   }
 
   let {
@@ -72,6 +78,7 @@
     onSave,
     onOpenModelPicker,
     onUpdateModels,
+    metaRefreshKey = 0,
   }: Props = $props()
 
   let modalName = $state(editingCombo?.name || '')
@@ -209,22 +216,72 @@
   let draftActiveModel = $state<string | null>(null)
   let loadingMeta = $state(false)
   let metaError = $state(false)
-  let contextFilter = $state<number | null>(null)
-  let memberKey = $derived(JSON.stringify([...new Set(models)].sort()))
-  let memberRows = $derived(models.map((model, idx) => ({ model, idx, meta: metaLookup(model, modelMeta ?? undefined) })))
-  let contextGroups = $derived.by(() => {
-    const groups = new Map<number, number>()
-    for (const row of memberRows) {
-      const window = row.meta?.contextWindow || 0
-      groups.set(window, (groups.get(window) ?? 0) + 1)
-    }
-    return [...groups].sort(([a], [b]) => b - a)
-  })
-  let activeContextFilter = $derived(!loadingMeta && !metaError && contextGroups.some(([window]) => window === contextFilter) ? contextFilter : null)
-  let visibleRows = $derived(activeContextFilter === null ? memberRows : memberRows.filter(({ meta }) => (meta?.contextWindow || 0) === activeContextFilter))
+  let contextFilter = $state<ContextTierKey | null>(null)
+  let metaRevision = $state(0)
+  let detailsModel = $state<string | null>(null)
+  let editingContext = $state<string | null>(null)
+  let contextDraft = $state('')
+  let contextSaveError = $state('')
+  let savingContext = $state(false)
 
+  async function saveContext(model: string) {
+    const tokens = parseTokenAmount(contextDraft)
+    if (!tokens || tokens > 10_000_000) {
+      contextSaveError = 'Enter a context window from 1 to 10M tokens.'
+      return
+    }
+    savingContext = true
+    contextSaveError = ''
+    try {
+      await api.setComboModelContext(model, tokens)
+      editingContext = null
+      metaRevision += 1
+    } catch (error) {
+      contextSaveError = error instanceof Error ? error.message : 'Could not save context window.'
+    } finally {
+      savingContext = false
+    }
+  }
+
+  let memberKey = $derived(JSON.stringify([...new Set(models)].sort()))
+  let memberRows = $derived(
+    models.map((model, idx) => {
+      const meta = metaLookup(model, modelMeta ?? undefined)
+      const safeMaxOutput = meta ? trustedMaxOutput(meta.contextWindow, meta.maxOutput) : 0
+      return {
+        model,
+        idx,
+        meta,
+        tier: contextTierFor(meta?.contextWindow),
+        safeMaxOutput,
+      }
+    })
+  )
+  let contextGroups = $derived.by(() => {
+    const groups = new Map<ContextTierKey, number>()
+    for (const row of memberRows) {
+      groups.set(row.tier, (groups.get(row.tier) ?? 0) + 1)
+    }
+    return CONTEXT_TIERS
+      .filter((t) => groups.has(t.key))
+      .map((t) => [t.key, groups.get(t.key) ?? 0] as const)
+  })
+  let distinctKnownWindows = $derived(
+    new Set(memberRows.map((r) => r.meta?.contextWindow ?? 0).filter((w) => w > 0)).size
+  )
+  let narrowest = $derived(memberRows.reduce<(typeof memberRows)[number] | null>((lowest, row) => {
+    const window = row.meta?.contextWindow
+    return window && (!lowest || window < (lowest.meta?.contextWindow ?? Infinity)) ? row : lowest
+  }, null))
+  let unknownContextCount = $derived(contextGroups.find(([tier]) => tier === 'unknown')?.[1] ?? 0)
+  let activeContextFilter = $derived(!loadingMeta && !metaError && contextGroups.some(([tier]) => tier === contextFilter) ? contextFilter : null)
+  let visibleRows = $derived(activeContextFilter === null ? memberRows : memberRows.filter((row) => row.tier === activeContextFilter))
+
+  let metaRefreshKeyRef = $derived(metaRefreshKey)
   $effect(() => {
     if (!isOpen || memberKey === '[]') return
+    void metaRevision
+    void metaRefreshKeyRef
     const members: string[] = JSON.parse(memberKey)
     let cancelled = false
     loadingMeta = true
@@ -750,28 +807,35 @@
         </div>
       {:else}
         {#if loadingMeta}
-          <p class="mb-2 text-xs text-text-muted" role="status">Reading model limits?</p>
+          <p class="mb-2 text-xs text-text-muted" role="status">Reading model limits…</p>
         {:else if metaError}
           <p class="mb-2 text-xs text-text-muted" role="status">Model limits could not be loaded.</p>
         {:else}
           <div class="mb-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by context window">
             <span class="mr-1 text-xs font-medium text-text-muted">Context window</span>
-            {#each [[null, models.length] as const, ...contextGroups] as [window, count] (window)}
+            {#each [[null, models.length] as const, ...contextGroups] as [tier, count] (tier ?? 'all')}
               <button
                 type="button"
-                aria-pressed={activeContextFilter === window}
-                onclick={() => (contextFilter = window)}
-                class="rounded-md border px-2 py-0.5 text-xs transition-colors {activeContextFilter === window ? 'border-brand-500/50 bg-brand-500/10 text-text-main' : 'border-border bg-surface text-text-muted hover:text-text-main'}"
-                title={window ? `${window.toLocaleString()} tokens` : undefined}
+                aria-pressed={activeContextFilter === tier}
+                onclick={() => (contextFilter = tier)}
+                class="rounded-md border px-2 py-0.5 text-xs transition-colors {activeContextFilter === tier ? 'border-brand-500/50 bg-brand-500/10 text-text-main' : 'border-border bg-surface text-text-muted hover:text-text-main'}"
               >
-                {window === null ? 'All' : window === 0 ? 'Unknown' : formatTokenAmount(window)}
+                {tier === null ? 'All' : contextTierLabel(tier)}
                 <span class="ml-0.5 tabular-nums text-text-muted">{count}</span>
               </button>
             {/each}
           </div>
+          {#if distinctKnownWindows > 1 && narrowest?.meta}
+            <p class="mb-2 break-words text-xs text-amber-700 dark:text-amber-400">
+              Effective known context {narrowest.meta.contextWindow.toLocaleString()}, limited by <strong>{narrowest.model}</strong>.
+              {#if unknownContextCount}{unknownContextCount} unknown excluded.{/if}
+            </p>
+          {:else if unknownContextCount}
+            <p class="mb-2 text-xs text-text-muted">{unknownContextCount} model{unknownContextCount === 1 ? '' : 's'} with unknown context.</p>
+          {/if}
         {/if}
         <div class="flex flex-col gap-1 max-h-[55vh] overflow-y-auto sm:max-h-[350px]">
-          {#each visibleRows as { model, idx, meta } (idx)}
+          {#each visibleRows as { model, idx, meta, safeMaxOutput } (idx)}
             {@const caps = meta ?? getModelCaps(model)}
             <div
               class="group flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1 transition-colors {draggedIdx === idx ? 'opacity-40 bg-brand-500/10' : dragOverIdx === idx ? 'border-2 border-brand-500 bg-brand-500/5' : 'bg-black/[0.02] hover:bg-black/[0.04] dark:bg-white/[0.02] dark:hover:bg-white/[0.04]'}"
@@ -826,11 +890,22 @@
                   </code>
                 </div>
               {/if}
-              {#if meta?.contextWindow || meta?.maxOutput}
-                <span class="shrink-0 text-[10px] tabular-nums text-text-muted" title={`Context: ${meta.contextWindow || 'unknown'} tokens ? Max output: ${meta.maxOutput || 'unknown'} tokens`}>
-                  {meta.contextWindow ? `${fmtCompactTokens(meta.contextWindow)} ctx` : ''}
-                  {meta.maxOutput ? `${fmtCompactTokens(meta.maxOutput)} out` : ''}
+              {#if meta?.contextWindow}
+                <span class="shrink-0 text-[10px] tabular-nums text-text-muted" title={formatLimitEvidence(meta.contextEvidence)}>
+                  {meta.contextWindow.toLocaleString()} ctx
                 </span>
+              {:else}
+                <button type="button" disabled={loadingMeta} class="shrink-0 rounded px-1 text-[10px] text-brand-500 hover:underline"
+                  onclick={() => { editingContext = model; contextDraft = ''; contextSaveError = '' }}>
+                  {loadingMeta ? 'Ctx …' : 'Ctx unknown'}
+                </button>
+              {/if}
+              {#if meta?.contextWindow || safeMaxOutput}
+                <button type="button" class="shrink-0 rounded px-1 text-[10px] text-text-muted hover:text-text-main"
+                  aria-label={'Limits for ' + model} aria-expanded={detailsModel === model}
+                  onclick={() => (detailsModel = detailsModel === model ? null : model)}>
+                  Limits
+                </button>
               {/if}
               {#if caps.vision}
                 <span class="inline-flex shrink-0" title="Vision — Supports image input">
@@ -873,6 +948,28 @@
                 <X class="w-3 h-3" />
               </button>
             </div>
+            {#if detailsModel === model && meta}
+              <div class="grid gap-1 rounded-md border border-border bg-surface px-2 py-1.5 text-xs text-text-muted">
+                {#if meta.contextWindow}
+                  <p>Context {meta.contextWindow.toLocaleString()} tokens{meta.contextEvidence ? ' · ' + formatLimitEvidence(meta.contextEvidence) : ''}</p>
+                {/if}
+                {#if safeMaxOutput}
+                  <p>Max output {safeMaxOutput.toLocaleString()} tokens{meta.outputEvidence ? ' · ' + formatLimitEvidence(meta.outputEvidence) : ''}</p>
+                {:else if meta.contextWindow}
+                  <p>Max output unknown</p>
+                {/if}
+              </div>
+            {/if}
+            {#if editingContext === model}
+              <form class="flex flex-wrap items-center gap-2 rounded-md border border-border p-2"
+                onsubmit={(event) => { event.preventDefault(); void saveContext(model) }}>
+                <input aria-label={'Context window for ' + model} placeholder="e.g. 128K or 1M"
+                  bind:value={contextDraft} class="min-w-0 flex-1 rounded border border-border bg-surface px-2 py-1 text-xs" />
+                <button type="submit" disabled={savingContext} class="rounded px-2 py-1 text-xs font-medium text-brand-500">Save context</button>
+                <button type="button" onclick={() => (editingContext = null)} class="rounded px-2 py-1 text-xs text-text-muted">Cancel</button>
+                {#if contextSaveError}<p class="w-full text-xs text-red-500" role="alert">{contextSaveError}</p>{/if}
+              </form>
+            {/if}
           {/each}
         </div>
       {/if}

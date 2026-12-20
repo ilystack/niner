@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"niner/proxy/internal/providers"
 )
 
 // The dashboard keys a provider node's custom-model rows with the node id —
@@ -640,4 +642,92 @@ func TestModelMetaPublishesBothSpellings(t *testing.T) {
 		t.Errorf("got %d metadata entries, want the 3 requested models", len(out.Meta))
 	}
 
+}
+
+func TestModelMetaPersistsDiscoveryWithoutReplacingOperatorLimits(t *testing.T) {
+	env := newEnv(t)
+	t.Cleanup(providers.ClearLiveProviderTokenLimits)
+	const provider = "limit-fixture"
+	const key = provider + "|detected|llm"
+	if err := env.Repo.SetKV("customModels", key,
+		`{"providerAlias":"limit-fixture","id":"detected","type":"llm","maxOutput":16000,"extraField":"keep"}`); err != nil {
+		t.Fatal(err)
+	}
+	providers.RegisterLiveProviderTokenLimits(provider, map[string][2]int{"detected": {1048576, 64000}})
+	type result struct {
+		Context         int                  `json:"contextWindow"`
+		Output          int                  `json:"maxOutput"`
+		ContextEvidence providers.ModelLimit `json:"contextEvidence"`
+		OutputEvidence  providers.ModelLimit `json:"outputEvidence"`
+	}
+	read := func() result {
+		t.Helper()
+		res := env.Get(t, "/api/models/meta?model=limit-fixture%2Fdetected")
+		var data struct {
+			Meta map[string]result `json:"meta"`
+		}
+		if err := json.Unmarshal(res.Body, &data); res.Status != http.StatusOK || err != nil {
+			t.Fatalf("metadata status %d, error %v", res.Status, err)
+		}
+		return data.Meta[provider+"|detected"]
+	}
+	got := read()
+	if got.Context != 1048576 || got.ContextEvidence.Source != "provider-feed" || got.Output != 16000 || got.OutputEvidence.Source != "operator" {
+		t.Fatalf("discovered metadata = %+v", got)
+	}
+	raw, err := env.Repo.GetKV("customModels", key)
+	if err != nil || !strings.Contains(raw, `"extraField":"keep"`) || !strings.Contains(raw, `"detectedLimits"`) || strings.Contains(raw, `"contextWindow"`) {
+		t.Fatalf("stored row lost fields or altered routing limits: %s (%v)", raw, err)
+	}
+	providers.ClearLiveProviderTokenLimits()
+	if got := read(); got.Context != 1048576 || got.ContextEvidence.Source != "provider-feed" {
+		t.Fatalf("cold cache metadata = %+v", got)
+	}
+	res := env.Put(t, "/api/models/meta/context", map[string]any{"model": "limit-fixture/detected", "contextWindow": 128000})
+	if res.Status != http.StatusOK {
+		t.Fatalf("save context: %d %s", res.Status, truncate(res.Body))
+	}
+	providers.RegisterLiveProviderTokenLimits(provider, map[string][2]int{"detected": {262144, 32000}})
+	if got := read(); got.Context != 128000 || got.ContextEvidence.Source != "operator" || got.Output != 16000 {
+		t.Fatalf("operator override overwritten: %+v", got)
+	}
+	resAll := env.Get(t, "/api/models/meta")
+	var allData struct {
+		Meta map[string]result `json:"meta"`
+	}
+	if err := json.Unmarshal(resAll.Body, &allData); resAll.Status != http.StatusOK || err != nil {
+		t.Fatalf("full metadata status %d, error %v", resAll.Status, err)
+	}
+	if got := allData.Meta[provider+"|detected"]; got.Context != 128000 || got.ContextEvidence.Source != "operator" || got.Output != 16000 || got.OutputEvidence.Source != "operator" {
+		t.Fatalf("full metadata missing operator override: %+v", got)
+	}
+
+	// Fabricated 90% maxOutput stays in raw DB but is hidden as unknown in meta API.
+	const synthKey = provider + "|synth|llm"
+	if err := env.Repo.SetKV("customModels", synthKey,
+		`{"providerAlias":"limit-fixture","id":"synth","type":"llm","contextWindow":1048576,"maxOutput":943718}`); err != nil {
+		t.Fatal(err)
+	}
+	const realKey = provider + "|real|llm"
+	if err := env.Repo.SetKV("customModels", realKey,
+		`{"providerAlias":"limit-fixture","id":"real","type":"llm","contextWindow":1048576,"maxOutput":65536}`); err != nil {
+		t.Fatal(err)
+	}
+	resFilter := env.Get(t, "/api/models/meta?model=limit-fixture%2Fsynth&model=limit-fixture%2Freal")
+	var filtered struct {
+		Meta map[string]result `json:"meta"`
+	}
+	if err := json.Unmarshal(resFilter.Body, &filtered); resFilter.Status != http.StatusOK || err != nil {
+		t.Fatalf("filtered meta status %d, error %v", resFilter.Status, err)
+	}
+	if got := filtered.Meta[provider+"|synth"]; got.Context != 1048576 || got.Output != 0 {
+		t.Fatalf("fabricated maxOutput should be hidden as 0: %+v", got)
+	}
+	if got := filtered.Meta[provider+"|real"]; got.Context != 1048576 || got.Output != 65536 {
+		t.Fatalf("real maxOutput should remain visible: %+v", got)
+	}
+	rawSynth, err := env.Repo.GetKV("customModels", synthKey)
+	if err != nil || !strings.Contains(rawSynth, `"maxOutput":943718`) {
+		t.Fatalf("raw stored maxOutput must not be deleted: %s (%v)", rawSynth, err)
+	}
 }
