@@ -1,7 +1,7 @@
 import { parseCustomModelsResponse, parseDisabledModelsMap, type CustomModelEntry } from '../../../lib/customModels'
 
 export interface PickerExtrasSource {
-  getSettings: () => Promise<{ devinCliDisabled?: boolean } | null>
+  getSettings: () => Promise<{ devinCliDisabled?: boolean; openCodeDisabled?: boolean } | null>
   getModelAliases: () => Promise<{ aliases?: Record<string, string> } | null>
   getCustomModels: () => Promise<unknown>
   getDisabledModels: () => Promise<unknown>
@@ -10,6 +10,7 @@ export interface PickerExtrasSource {
 
 export interface ResolvedPickerExtras {
   devinCliDisabled: boolean
+  openCodeDisabled: boolean
   modelAliases: Record<string, string>
   customModels: CustomModelEntry[]
   disabledModels: Record<string, string[]>
@@ -19,6 +20,7 @@ export interface ResolvedPickerExtras {
 
 export const EMPTY_PICKER_EXTRAS: ResolvedPickerExtras = {
   devinCliDisabled: true,
+  openCodeDisabled: true,
   modelAliases: {},
   customModels: [],
   disabledModels: {},
@@ -48,6 +50,7 @@ export async function loadPickerExtras(source: PickerExtrasSource): Promise<Reso
 
   return {
     devinCliDisabled: !settings || settings.devinCliDisabled === true,
+    openCodeDisabled: !settings || settings.openCodeDisabled === true,
     modelAliases: aliasRes?.aliases || {},
     customModels: parseCustomModelsResponse(customRes),
     disabledModels: parseDisabledModelsMap(disabledRes),

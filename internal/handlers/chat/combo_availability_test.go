@@ -50,6 +50,46 @@ func TestComboAvailability_DevinAndRetiredProviders(t *testing.T) {
 	}
 }
 
+func TestOpenCodeFreeDisableToggle(t *testing.T) {
+	database, cleanup := setupChatTestDB(t)
+	defer cleanup()
+	repo := db.NewRepo(database)
+	h := NewChatHandler(repo)
+	seedAvailabilityConnection(t, repo, "conn-toggle-opencode", "opencode", 1, "")
+	if err := repo.SetKV("customModels", "oc|toggle-test|llm",
+		`{"providerAlias":"oc","id":"toggle-test","type":"llm"}`); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, disabled := range []bool{false, true, false} {
+		if err := repo.UpdateSettingsRaw(map[string]any{"openCodeDisabled": disabled}); err != nil {
+			t.Fatal(err)
+		}
+		avail := h.loadComboAvailability(t.Context())
+		for _, entry := range []string{"oc/toggle-test", "opencode/toggle-test"} {
+			if avail.isEntryAvailable(entry) == disabled {
+				t.Errorf("wrong availability for %s with OpenCode disabled=%v", entry, disabled)
+			}
+		}
+		for _, entry := range []string{"opencode-go/model", "opencode-zen/model", "dv/model"} {
+			if !avail.isEntryAvailable(entry) {
+				t.Errorf("unrelated provider excluded: %s", entry)
+			}
+		}
+		for _, query := range []string{"", "?added=1", "?all=1"} {
+			if found := fetchModels(t, h, query).idSet()["oc/toggle-test"]; found == disabled {
+				t.Errorf("query %q listed OpenCode=%v with OpenCode disabled=%v", query, found, disabled)
+			}
+		}
+		if disabled {
+			err := h.tryForwardWithConnection(forwardRequestParams{Ctx: t.Context(), Provider: "opencode"})
+			if err == nil || !strings.Contains(err.Error(), "OpenCode Free is disabled") {
+				t.Fatalf("unexpected direct dispatch result: %v", err)
+			}
+		}
+	}
+}
+
 func TestComboAvailability_DisabledModelsAndProvidersSkippedAndRestored(t *testing.T) {
 	var firstHits atomic.Int32
 	firstUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

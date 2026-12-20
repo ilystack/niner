@@ -49,6 +49,17 @@ describe('pickerData', () => {
       customModels, devinCliDisabled: true,
     }), [])
   })
+  it('excludes OpenCode Free without affecting OpenCode Go or Devin CLI', () => {
+    __setProviderCatalogForTest([
+      { id: 'opencode', alias: 'oc', category: 'free', noAuth: true, name: 'OpenCode Free' },
+      { id: 'opencode-go', category: 'apikey', name: 'OpenCode Go' },
+      { id: 'devin-cli', category: 'free', noAuth: true, name: 'Devin CLI' },
+    ])
+    const connections = [conn('free', 'opencode', 1), conn('go', 'opencode-go', 1)]
+    const customModels = ['oc', 'opencode-go', 'devin-cli'].map(providerAlias => ({ providerAlias, id: 'custom' }))
+    const groups = resolveModelPickerGroups(connections, [], { customModels, openCodeDisabled: true })
+    assert.deepEqual(groups.map(group => group.id), ['opencode-go', 'devin-cli'])
+  })
   it('includes connected providers and no-auth providers regardless of isActive', () => {
     const connections: ProviderConnection[] = [
       {

@@ -4,10 +4,10 @@ import (
 	"slices"
 	"strings"
 
+	json "encoding/json/v2"
 	"niner/proxy/internal/codexplan"
 	"niner/proxy/internal/handlerutil"
 	"niner/proxy/internal/pricing"
-	json "encoding/json/v2"
 )
 
 // parseSettings parses the settings row. The bool is false when the blob is
@@ -345,6 +345,7 @@ func applyCacheSettings(s *SettingsData, raw map[string]any) {
 	if v := handlerutil.GetString(raw, "claudeCacheTtl"); v == "5m" || v == "1h" {
 		s.ClaudeCacheTTL = v
 	}
+	s.OpenCodeDisabled, _ = raw["openCodeDisabled"].(bool)
 	s.DevinCLIDisabled, _ = raw["devinCliDisabled"].(bool)
 	if v, ok := raw["autoUpdate"].(bool); ok {
 		s.AutoUpdate = v

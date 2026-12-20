@@ -313,3 +313,8 @@ export function buildAvailableModels(
   }
   return list
 }
+
+export function providerDisableSetting(providerId: string): 'devinCliDisabled' | 'openCodeDisabled' | undefined {
+  if (providerId === 'devin-cli') return 'devinCliDisabled'
+  if (providerId === 'opencode') return 'openCodeDisabled'
+}

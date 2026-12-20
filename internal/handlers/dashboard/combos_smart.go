@@ -388,7 +388,6 @@ func (h *DashboardHandler) smartComboCandidates(ctx context.Context) ([]smart.Ca
 
 	out := make([]smart.Candidate, 0, 256)
 	settings := h.Repo.SettingsSharedForRequest(ctx)
-	devinDisabled := settings != nil && settings.DevinCLIDisabled
 	for providerID := range active {
 		alias := providers.GetProviderAlias(providerID)
 		if alias == "" {
@@ -396,7 +395,7 @@ func (h *DashboardHandler) smartComboCandidates(ctx context.Context) ([]smart.Ca
 		}
 		off := disabled[alias]
 		for _, modelID := range providers.GetProviderModels(providerID) {
-			live := !providers.ExcludedFromSelection(providerID, devinDisabled)
+			live := !settings.ProviderExcludedFromSelection(providerID)
 			if _, isOff := off[modelID]; isOff {
 				live = false
 			}
@@ -448,7 +447,7 @@ func (h *DashboardHandler) smartComboCandidates(ctx context.Context) ([]smart.Ca
 			// so it is not live and a rule must not keep it in a combo.
 			continue
 		}
-		live := !providers.ExcludedFromSelection(nodeID, devinDisabled)
+		live := !settings.ProviderExcludedFromSelection(nodeID)
 		// The dashboard writes disabledModels under the same storage alias the
 		// custom rows use — node id for a node, alias otherwise — and /v1/models
 		// honours both spellings, so the rules do too.

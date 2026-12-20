@@ -19,6 +19,7 @@
   import ProviderDetailHeader from './ProviderDetailHeader.svelte'
   import ProviderNoticeBanners from './ProviderNoticeBanners.svelte'
   import CompatibleNodeCard from './CompatibleNodeCard.svelte'
+  import { providerDisableSetting } from './types'
   import ProviderNoAuthProxyCard from './ProviderNoAuthProxyCard.svelte'
   import ProviderRiskNoticeModal from './ProviderRiskNoticeModal.svelte'
   import ProviderOAuthModal from './ProviderOAuthModal.svelte'
@@ -159,22 +160,24 @@
 
   // Settings & Strategies
   let settings = $state<Settings | null>(null)
-  let isDevinDisabled = $derived(providerId === 'devin-cli' && settings?.devinCliDisabled === true)
-  let savingDevin = $state(false)
-  let devinError = $state('')
+  let disableSetting = $derived(providerDisableSetting(providerId))
+  let isGloballyDisabled = $derived(!!disableSetting && settings?.[disableSetting] === true)
+  let savingProviderDisabled = $state(false)
+  let providerDisableError = $state('')
 
-  async function toggleDevin() {
-    if (!settings || savingDevin) return
-    const devinCliDisabled = !settings.devinCliDisabled
-    savingDevin = true
-    devinError = ''
+  async function toggleProviderDisabled() {
+    const key = disableSetting
+    if (!settings || !key || savingProviderDisabled) return
+    const disabled = !settings[key]
+    savingProviderDisabled = true
+    providerDisableError = ''
     try {
-      await api.updateSettings({ devinCliDisabled })
-      if (settings) settings.devinCliDisabled = devinCliDisabled
+      await api.updateSettings({ [key]: disabled })
+      if (settings && disableSetting === key) settings[key] = disabled
     } catch {
-      devinError = 'Could not save the Devin CLI setting. Try again.'
+      providerDisableError = 'Could not save the provider setting. Try again.'
     } finally {
-      savingDevin = false
+      savingProviderDisabled = false
     }
   }
 
@@ -510,34 +513,36 @@
   {providerWebsiteLabel}
   connectionCount={providerConnections.length}
   {isProviderActive}
-  isProviderAllDisabled={isDevinDisabled || isProviderAllDisabled}
+  isProviderAllDisabled={isGloballyDisabled || isProviderAllDisabled}
   apiType={selectedNode?.apiType}
   onBack={onBack}
   onToggleProvider={handleToggleProvider}
 />
 
-  {#if providerId === 'devin-cli'}
+  {#if disableSetting}
     <div class="flex flex-wrap items-center gap-3 rounded-xl border border-border-subtle bg-surface p-4">
       <div class="min-w-0 flex-1 basis-56 text-sm text-text-muted">
-        {#if isDevinDisabled}
-          Devin CLI is hidden from model selection and skipped in existing combos.
-        {:else}
+        {#if isGloballyDisabled}
+          {providerName} is hidden from model selection and skipped in existing combos.
+        {:else if providerId === 'devin-cli'}
           Sign in with <code>devin auth login</code> before using Devin CLI. Disable it to exclude it from combos.
+        {:else}
+          Disable {providerName} to exclude its models from selection and routing.
         {/if}
-        {#if devinError}<p role="alert" class="mt-1 text-red-500">{devinError}</p>{/if}
+        {#if providerDisableError}<p role="alert" class="mt-1 text-red-500">{providerDisableError}</p>{/if}
       </div>
       <button
         type="button"
-        disabled={!settings || savingDevin}
-        onclick={toggleDevin}
+        disabled={!settings || savingProviderDisabled}
+        onclick={toggleProviderDisabled}
         class="cursor-pointer rounded-lg border border-border-subtle px-3 py-2 text-sm font-medium hover:bg-surface-2 disabled:opacity-50"
       >
-        {savingDevin ? 'Saving…' : isDevinDisabled ? 'Enable Devin CLI' : 'Disable Devin CLI'}
+        {savingProviderDisabled ? 'Saving…' : `${isGloballyDisabled ? 'Enable' : 'Disable'} ${providerName}`}
       </button>
     </div>
   {/if}
 
-{#if providerId !== 'devin-cli' || (settings && !isDevinDisabled)}
+{#if !disableSetting || (settings && !isGloballyDisabled)}
   <!-- Claude prompt-cache window: a billing knob that belongs on the provider page. -->
   {#if providerId === 'claude'}
     <ClaudeCacheTtl />

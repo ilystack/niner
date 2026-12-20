@@ -94,9 +94,8 @@ func (h *DashboardHandler) usableModelFamilies(ctx context.Context) (map[string]
 
 	groups := make(map[string][]string)
 	settings := h.Repo.SettingsSharedForRequest(ctx)
-	devinDisabled := settings != nil && settings.DevinCLIDisabled
 	for providerID := range active {
-		if providers.ExcludedFromSelection(providerID, devinDisabled) {
+		if settings.ProviderExcludedFromSelection(providerID) {
 			continue
 		}
 		alias := providers.GetProviderAlias(providerID)
@@ -113,7 +112,7 @@ func (h *DashboardHandler) usableModelFamilies(ctx context.Context) (map[string]
 	// its family too, so a hand-added gateway model can backstop the catalog.
 	for _, key := range custom {
 		alias, model := splitAliasModel(key)
-		if providers.ExcludedFromSelection(alias, devinDisabled) {
+		if settings.ProviderExcludedFromSelection(alias) {
 			continue
 		}
 		groups[modelFamily(model)] = appendUnique(groups[modelFamily(model)], alias+"/"+model)

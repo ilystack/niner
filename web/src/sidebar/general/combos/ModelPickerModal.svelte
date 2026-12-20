@@ -127,6 +127,7 @@
   let groups = $derived(
     resolveModelPickerGroups(connections, providerNodes, {
       devinCliDisabled: !settingsReady || fetchedExtras.devinCliDisabled,
+      openCodeDisabled: !settingsReady || fetchedExtras.openCodeDisabled,
       modelAliases: modelAliases ?? fetchedExtras.modelAliases,
       customModels: customModels ?? fetchedExtras.customModels,
       disabledModels: disabledModels ?? fetchedExtras.disabledModels,

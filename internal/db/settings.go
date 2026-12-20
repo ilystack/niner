@@ -10,7 +10,29 @@ import (
 	"strings"
 
 	"niner/proxy/internal/pricing"
+	"niner/proxy/internal/providers"
 )
+
+// DisabledProviderName returns the display name of a provider switched off globally.
+func (s *SettingsData) DisabledProviderName(id string) string {
+	if s != nil {
+		switch providers.ResolveAlias(id) {
+		case "devin-cli":
+			if s.DevinCLIDisabled {
+				return "Devin CLI"
+			}
+		case "opencode":
+			if s.OpenCodeDisabled {
+				return "OpenCode Free"
+			}
+		}
+	}
+	return ""
+}
+
+func (s *SettingsData) ProviderExcludedFromSelection(id string) bool {
+	return providers.IsRetired(id) || s.DisabledProviderName(id) != ""
+}
 
 // ComboStrategy defines routing strategy, sticky limit, and judge model for a combo.
 // The Smart* fields configure the "smart" strategy (System One routing, #623).
@@ -277,6 +299,7 @@ type SettingsData struct {
 	TotalRequestTimeoutMs int                             `json:"totalRequestTimeoutMs,omitempty"`
 	ComboStrategies       map[string]ComboStrategy        `json:"comboStrategies,omitempty"`
 	ProviderStrategies    map[string]ProviderStrategy     `json:"providerStrategies,omitempty"`
+	OpenCodeDisabled      bool                            `json:"openCodeDisabled,omitempty"`
 	DevinCLIDisabled      bool                            `json:"devinCliDisabled,omitempty"`
 	CapacityAdapter       map[string]CapacityAdapterEntry `json:"capacityAdapter,omitempty"`
 	ProviderOverrides     map[string]ProviderOverrides    `json:"providerOverrides,omitempty"`

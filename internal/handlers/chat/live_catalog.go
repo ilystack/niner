@@ -139,8 +139,9 @@ func (h *ChatHandler) PrewarmLiveCatalogs(ctx context.Context) {
 	if err != nil {
 		return
 	}
+	settings := h.settingsForRequest(ctx)
 	for _, conn := range conns {
-		if conn == nil || conn.IsActive == 0 {
+		if conn == nil || conn.IsActive == 0 || settings.DisabledProviderName(conn.Provider) != "" {
 			continue
 		}
 		var connData shared.ConnectionData

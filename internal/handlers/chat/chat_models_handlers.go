@@ -156,6 +156,7 @@ func (h *ChatHandler) HandleModelsByKind(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	settings := h.settingsForRequest(r.Context())
 	var data []map[string]any
 	now := time.Now().Unix()
 
@@ -166,6 +167,9 @@ func (h *ChatHandler) HandleModelsByKind(w http.ResponseWriter, r *http.Request)
 	// empty and every web client without a model to call.
 	if kind == "web" {
 		for id, cfg := range providers.KnownProviders {
+			if settings.DisabledProviderName(id) != "" {
+				continue
+			}
 			alias := providers.GetProviderAlias(id)
 			if cfg.SearchURL != "" {
 				data = append(data, map[string]any{
@@ -193,6 +197,9 @@ func (h *ChatHandler) HandleModelsByKind(w http.ResponseWriter, r *http.Request)
 		})
 	} else {
 		for id, cfg := range providers.KnownProviders {
+			if settings.DisabledProviderName(id) != "" {
+				continue
+			}
 			var match bool
 			switch kind {
 			case "image":

@@ -182,11 +182,6 @@ func IsRetired(id string) bool {
 	return false
 }
 
-// ExcludedFromSelection applies to both new and saved combo members.
-func ExcludedFromSelection(id string, devinDisabled bool) bool {
-	return IsRetired(id) || (devinDisabled && ResolveAlias(id) == "devin-cli")
-}
-
 // ModelAliasResolution is the resolved form of a niner model alias: the base
 // model id the request must be sent as plus the thinking config to attach.
 // A zero value means the id is not an alias and should be forwarded unchanged.

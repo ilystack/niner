@@ -39,22 +39,25 @@ test('Devin CLI can be excluded from combos and restored without a connection', 
   }
 }, 90_000)
 
-test('disabled Devin CLI hides setup and shows a disabled provider card', async () => {
+test.each([
+  { id: 'devin-cli', name: 'Devin CLI' },
+  { id: 'opencode', name: 'OpenCode Free' },
+])('disabled $name hides setup and shows a disabled provider card', async ({ id, name }) => {
   const app = await startDashboard(20580, {
     AUTO_UPDATE: 'false',
     UPSTREAM_API_BASE: 'http://127.0.0.1:1',
   })
   const { page, baseURL } = app
-  const disable = page.getByRole('button', { name: 'Disable Devin CLI' })
-  const enable = page.getByRole('button', { name: 'Enable Devin CLI' })
+  const disable = page.getByRole('button', { name: `Disable ${name}` })
+  const enable = page.getByRole('button', { name: `Enable ${name}` })
   const models = page.getByText('Available Models', { exact: true })
   const setup = page.getByText('No authentication required', { exact: true })
   const notice = page.getByText(/cli\.devin\.ai\/install\.sh/)
   try {
-    await page.goto(baseURL + '/dashboard/providers/devin-cli')
+    await page.goto(baseURL + '/dashboard/providers/' + id)
     await models.waitFor()
     await setup.waitFor()
-    await notice.waitFor()
+    if (id === 'devin-cli') await notice.waitFor()
     await disable.click()
     await enable.waitFor()
     await models.waitFor({ state: 'hidden' })
@@ -63,7 +66,7 @@ test('disabled Devin CLI hides setup and shows a disabled provider card', async 
 
     await page.getByRole('button', { name: 'Back to Providers' }).click()
     const card = page.getByRole('button').filter({
-      has: page.getByRole('heading', { name: 'Devin CLI', exact: true }),
+      has: page.getByRole('heading', { name, exact: true }),
     })
     await card.getByText('Disabled', { exact: true }).waitFor()
     expect(await card.getByText('Ready', { exact: true }).count()).toBe(0)
@@ -72,7 +75,7 @@ test('disabled Devin CLI hides setup and shows a disabled provider card', async 
     await enable.click()
     await models.waitFor()
     await setup.waitFor()
-    await notice.waitFor()
+    if (id === 'devin-cli') await notice.waitFor()
     await page.getByRole('button', { name: 'Back to Providers' }).click()
     await card.getByText('Ready', { exact: true }).waitFor()
   } finally {

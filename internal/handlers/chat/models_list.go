@@ -111,7 +111,7 @@ func (h *ChatHandler) buildModelsListForMode(
 	disabled := h.disabledModelIndex()
 	settings := h.settingsForRequest(ctx)
 	isDisabled := func(provider, modelID string) bool {
-		return providers.ExcludedFromSelection(provider, settings != nil && settings.DevinCLIDisabled) ||
+		return settings.ProviderExcludedFromSelection(provider) ||
 			modelDisabled(disabled, provider, modelID)
 	}
 	filterConnected := mode == modeListConnected && usable != nil
@@ -178,7 +178,7 @@ func (h *ChatHandler) buildModelsListForMode(
 		// `usable` is not consulted at all. Hidden is about being offered, not
 		// about being routable, so the connection still serves traffic — it just
 		// does not seed the listing.
-		if hiddenProvider(conn.Provider) {
+		if hiddenProvider(conn.Provider) || settings.DisabledProviderName(conn.Provider) != "" {
 			continue
 		}
 		if filterConnected && !isUsableProvider(conn.Provider, usable) {
@@ -221,7 +221,7 @@ func (h *ChatHandler) buildModelsListForMode(
 	// must be byte-stable across calls (TestHandleModels_StableKeyOrder).
 	noAuthIDs := make([]string, 0, 8)
 	for id, cfg := range providers.KnownProviders {
-		if cfg.NoAuth && !cfg.Hidden {
+		if cfg.NoAuth && !cfg.Hidden && settings.DisabledProviderName(id) == "" {
 			noAuthIDs = append(noAuthIDs, id)
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"niner/proxy/internal/db"
 	"niner/proxy/internal/log"
 	"niner/proxy/internal/providers"
 )
@@ -25,7 +26,7 @@ type comboAvailability struct {
 	providerActive map[string]bool
 	nodeIDToPrefix map[string]string
 	prefixToNodeID map[string]string
-	devinDisabled  bool
+	settings       *db.SettingsData
 }
 
 func (h *ChatHandler) loadComboAvailability(ctx context.Context) *comboAvailability {
@@ -35,9 +36,7 @@ func (h *ChatHandler) loadComboAvailability(ctx context.Context) *comboAvailabil
 	if h.Repo == nil {
 		return avail
 	}
-	if settings := h.settingsForRequest(ctx); settings != nil {
-		avail.devinDisabled = settings.DevinCLIDisabled
-	}
+	avail.settings = h.settingsForRequest(ctx)
 	if status, err := h.Repo.ProviderActiveStatus(ctx); err == nil {
 		avail.providerActive = status
 	} else {
@@ -84,7 +83,7 @@ func (a *comboAvailability) isEntryAvailable(entry string) bool {
 		}
 	} else {
 		canon := resolveProviderAlias(prefix)
-		if providers.ExcludedFromSelection(prefix, a.devinDisabled) {
+		if a.settings.ProviderExcludedFromSelection(prefix) {
 			return false
 		}
 		providerKey = canon

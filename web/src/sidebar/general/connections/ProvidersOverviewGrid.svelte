@@ -1,11 +1,11 @@
 <script lang="ts">
   import { Download, Play, Plus, Search, Server } from 'lucide-svelte'
   import { onMount } from 'svelte'
-  import { api, type ProviderConnection, type ProviderNode } from '../../../api/client'
+  import { api, type ProviderConnection, type ProviderNode, type Settings } from '../../../api/client'
   import Button from '../../../lib/ui/Button.svelte'
   import { PROVIDER_CATALOG, isChatProvider } from '../../../lib/providers'
   import ProviderCard from './ProviderCard.svelte'
-  import { getProviderStats, matchesFilter, matchesSearch, providerAuthTypes } from './types'
+  import { getProviderStats, matchesFilter, matchesSearch, providerAuthTypes, providerDisableSetting } from './types'
 
   interface Props {
     connections: ProviderConnection[]
@@ -30,12 +30,12 @@
   let searchQuery = $state('')
   let statusFilter = $state<'all' | 'connected' | 'error' | 'disabled' | 'not_connected'>('all')
   let showAllApikey = $state(false)
-  let devinCliDisabled = $state<boolean | undefined>(undefined)
+  let settings = $state<Settings | null | undefined>(undefined)
 
   onMount(() => {
     void api.getSettings()
-      .then((settings) => (devinCliDisabled = settings.devinCliDisabled === true))
-      .catch(() => (devinCliDisabled = false))
+      .then((value) => (settings = value))
+      .catch(() => (settings = null))
   })
 
   const APIKEY_INITIAL_VISIBLE = 20
@@ -59,10 +59,11 @@
   let freeTierProviders = $derived(
     PROVIDER_CATALOG
       .filter((p) => isChatProvider(p) && !p.hidden && (p.category === 'free' || p.category === 'freeTier') && matchesSearch(p.name, searchQuery, p.id, p.alias))
-      .filter((p) => p.id !== 'devin-cli' || devinCliDisabled !== undefined)
+      .filter((p) => !providerDisableSetting(p.id) || settings !== undefined)
       .map((p) => {
         const stats = getProviderStats(connections, p.id)
-        if (p.id === 'devin-cli' && devinCliDisabled) stats.allDisabled = true
+        const key = providerDisableSetting(p.id)
+        if (key && settings?.[key]) stats.allDisabled = true
         return { ...p, stats }
       })
       .filter((p) => p.stats.allDisabled

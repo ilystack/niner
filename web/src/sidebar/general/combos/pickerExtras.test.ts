@@ -57,6 +57,7 @@ describe('loadPickerExtras', () => {
 
     assert.deepEqual(extras, {
       devinCliDisabled: true,
+      openCodeDisabled: true,
       modelAliases: {},
       customModels: [],
       disabledModels: {},

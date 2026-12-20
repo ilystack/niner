@@ -166,6 +166,7 @@ export interface PickerGroup {
 
 export interface PickerExtras {
   devinCliDisabled?: boolean
+  openCodeDisabled?: boolean
   modelAliases?: Record<string, string>
   customModels?: Array<{ providerAlias?: string; id: string; name?: string; type?: string }>
   disabledModels?: Record<string, string[]>
@@ -202,6 +203,7 @@ export function resolveModelPickerGroups(
   for (const catItem of PROVIDER_CATALOG) {
     if (catItem.hidden || catItem.hiddenKinds?.includes('llm')) continue
     if (catItem.id === 'devin-cli' && extras.devinCliDisabled) continue
+    if (catItem.id === 'opencode' && extras.openCodeDisabled) continue
     if (!isChatProvider(catItem) && catItem.id !== 'searxng') {
       continue
     }

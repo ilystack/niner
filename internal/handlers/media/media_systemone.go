@@ -88,6 +88,13 @@ func (h *MediaHandler) forwardSystemoneRequest(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	if h.Repo != nil {
+		if name := h.Repo.SettingsSharedForRequest(r.Context()).DisabledProviderName(modelInfo.Provider); name != "" {
+			handlerutil.WriteJSONError(w, http.StatusServiceUnavailable, name+" is disabled in Providers")
+			return
+		}
+	}
+
 	preferredConnID := preferredMediaConnID(r, modelInfo)
 	usePinned := preferredConnID != ""
 	finalModel := ""
