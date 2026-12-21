@@ -1,4 +1,4 @@
 {
-    "latestVersion":  "1.5.1",
-    "releaseNotes":  "Speeds up /v1/models by reusing connection, combo, and model data within each request. Loads the Providers, Combos, Usage, Quota Tracker, and Proxy Pools panels on demand to reduce the dashboard's initial download. Improves model-limit evidence and request log summaries, skips building request details when detail logging is disabled, and removes unused dashboard dependencies and retired tooling."
+    "latestVersion":  "1.5.2",
+    "releaseNotes":  "Fixes combo fallback when an upstream reports that a specific model has exhausted its quota. Chat Completions and Messages can fall back to a sibling model on the same connection and skip the exhausted model on later requests while its cooldown is active."
 }
