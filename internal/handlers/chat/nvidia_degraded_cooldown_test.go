@@ -73,7 +73,8 @@ func TestNVIDIModelScopedDegradedDoesNotLockAPIKey(t *testing.T) {
 
 // TestNVIDIModelScopedDegradedInComboLocksModelOnly pins the combo-loop half
 // of the same contract: comboLockRetryable takes the ModelScoped verdict from
-// the classifier and records a scoped error instead of a rate-limit lock.
+// the classifier, records a scoped error, and keeps the account available to
+// sibling models.
 func TestNVIDIModelScopedDegradedInComboLocksModelOnly(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
@@ -106,7 +107,7 @@ func TestNVIDIModelScopedDegradedInComboLocksModelOnly(t *testing.T) {
 	if _, ok := db.ConnectionCooldownUntil(rawData); ok {
 		t.Error("combo must not set the account-scoped cooldown for a model-scoped verdict")
 	}
-	if len(excludeIDs) != 1 || excludeIDs[0] != "conn-nv-combo" {
-		t.Errorf("excludeIDs = %v, want the failed connection appended", excludeIDs)
+	if len(excludeIDs) != 0 {
+		t.Errorf("excludeIDs = %v, want empty so siblings can use the connection", excludeIDs)
 	}
 }

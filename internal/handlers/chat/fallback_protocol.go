@@ -6,6 +6,7 @@ import (
 	json "encoding/json/v2"
 	"errors"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"niner/proxy/internal/log"
@@ -118,7 +119,7 @@ func isAccountAuthFailure(lower string) bool {
 // account whose paid models are out of credits still serves its free ones, and
 // parking the whole connection answered `dfmodel` with "all in cooldown" after
 // a single `dmodel` refusal.
-func isModelQuotaText(errorText string) bool {
+func isModelQuotaText(errorText, model string) bool {
 	upper := strings.ToUpper(errorText)
 	return strings.Contains(upper, "QUOTA_EXHAUSTED") ||
 		strings.Contains(errorText, "Individual quota reached") ||
@@ -131,7 +132,26 @@ func isModelQuotaText(errorText string) bool {
 		// Qoder's queue window (qoderQueuedTimeout): the model is briefly out
 		// of capacity, which throttles that model alone. Locking the account
 		// here parked every other model on it behind one busy queue.
-		strings.Contains(upper, "STILL QUEUED")
+		strings.Contains(upper, "STILL QUEUED") ||
+		hasNamedModelQuota(errorText, model)
+}
+
+var namedModelQuotaPatterns = []*regexp.Regexp{
+	regexp.MustCompile(`(?i)\ball available accounts for model[ \t]+(\S+)[ \t]+are cooling down\b`),
+	regexp.MustCompile(`(?i)\bquota exceeded for metric:[^\r\n]*?,[ \t]*model:[ \t]*([^\s,;]+)`),
+}
+
+// Generic quota and billing prose can describe an exhausted account. Require
+// the cooling-down verdict or quota metric itself to name the requested model.
+func hasNamedModelQuota(errorText, model string) bool {
+	for _, pattern := range namedModelQuotaPatterns {
+		for _, match := range pattern.FindAllStringSubmatch(errorText, -1) {
+			if strings.EqualFold(match[1], model) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func mentionsGate(lower string) bool {
@@ -223,7 +243,7 @@ func isModelScopedError(statusCode int, errorText string, model string, bodies .
 
 	// 1. Quota exhaustion markers (Antigravity Claude, etc.) on 429/403/503
 	if statusCode == http.StatusTooManyRequests || statusCode == http.StatusForbidden || statusCode == http.StatusServiceUnavailable {
-		if isModelQuotaText(errorText) {
+		if isModelQuotaText(errorText, model) {
 			return true
 		}
 	}

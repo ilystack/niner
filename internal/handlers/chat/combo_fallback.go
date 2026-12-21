@@ -199,13 +199,6 @@ func entryExcludes(excludeIDs, tried []string) []string {
 	return append(slices.Clip(excludeIDs), tried...)
 }
 
-// comboLockRetryable classifies a retryable upstream error in a combo loop and
-// locks the failed connection+model so the exponential backoff persists across
-// requests. The combo path iterates tryForwardWithConnection directly and used
-// to skip this entirely — so a 429 never set a lock, every request re-tried all
-// combo models on the same account, and Google rate-limited it forever. The
-// connection is also appended to excludeIDs so the remaining combo models in
-// this request skip it instead of re-hitting the same quota bucket.
 // isLocalQueueRefusal reports a refusal our own admission control produced. It
 // says nothing about the account or the model, so cooling either on it parks a
 // healthy connection because our queue was busy.
@@ -322,6 +315,10 @@ func (h *ChatHandler) skipClassifiedEmptyContent(ctx context.Context, excludeIDs
 	return true
 }
 
+// comboLockRetryable persists the cooldown across requests. For a model-scoped
+// verdict, the entry's tried list prevents another dial while keeping the
+// connection available to siblings. Account-scoped cooldowns also exclude the
+// connection for the pass so later entries skip the same quota bucket.
 func (h *ChatHandler) comboLockRetryable(ctx context.Context, excludeIDs *[]string, connID, provider, model string, ue *upstreamError) {
 	if handlerutil.IsProbeContext(ctx) {
 		*excludeIDs = append(*excludeIDs, connID)
@@ -420,17 +417,12 @@ func (h *ChatHandler) comboLockRetryable(ctx context.Context, excludeIDs *[]stri
 			_ = h.Repo.LockConnectionModel(ctx, connID, model, cooldownSec, cls.NewBackoffLevel)
 		}
 	}
-	// Account-scoped cooldown alongside the per-model locks, so the selector
-	// can skip this account before spending a request (upstream applyErrorState).
-	// Only lock if error is account-scoped, not model-scoped (e.g. 401 auth
-	// issues, or a rule that declared itself model-scoped such as an NVIDIA
-	// NIM degraded cluster), so unrelated models stay available.
-	//
 	// ignoreRateLimit keeps the park off entirely: the operator flagged this
 	// connection to keep serving while rate limited, so a 429 here only
 	// excludes it for the rest of this pass and the next request tries it
 	// again.
-	if cls.ModelScoped || isModelScopedError(ue.StatusCode, extractErrorText(ue.Body), model, ue.Body) {
+	modelScoped := cls.ModelScoped || isModelScopedError(ue.StatusCode, extractErrorText(ue.Body), model, ue.Body)
+	if modelScoped {
 		if recErr := h.Repo.RecordConnectionScopedError(ctx, connID, model, "chat", ue.StatusCode, extractErrorText(ue.Body), cls.NewBackoffLevel); recErr != nil {
 			log.Warn("combo", "record connection error failed", "conn", connID, "error", recErr)
 		}
@@ -446,6 +438,8 @@ func (h *ChatHandler) comboLockRetryable(ctx context.Context, excludeIDs *[]stri
 			log.Warn("combo", "rate limit lock failed", "conn", connID, "error", err)
 		}
 	}
-	*excludeIDs = append(*excludeIDs, connID)
+	if !modelScoped || (skipParks && !isComboGatewayFault(ue)) {
+		*excludeIDs = append(*excludeIDs, connID)
+	}
 	log.Warn("combo", "locked on retryable error", "provider", provider, "model", model, "lockKey", lockKey, "conn", connID, "status", ue.StatusCode, "cooldown_s", cooldownSec)
 }

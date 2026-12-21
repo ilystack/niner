@@ -590,7 +590,7 @@ func (h *ChatHandler) handleComboFallbackWithVisited(ctx context.Context, cw *co
 							break
 						}
 						if providers.RetryableStatusCodes[ue.StatusCode] {
-							if isComboGatewayFault(ue) {
+							if isComboGatewayFault(ue) && !isModelScopedError(ue.StatusCode, extractErrorText(ue.Body), modelInfo.Model, ue.Body) {
 								// recordModelCooldown above already parked this
 								// model on this connection. Keep the account in
 								// rotation so a sibling member on the same
